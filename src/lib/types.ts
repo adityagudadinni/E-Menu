@@ -122,8 +122,6 @@ export interface Order {
   waiterId?: string;
   waiterName?: string;
   orderOtp?: string;
-  verifyingWaiterId?: string;
-  verifyingWaiterName?: string;
   paymentMethod?: PaymentMethod;
   splitCount?: number;
   rating?: number;

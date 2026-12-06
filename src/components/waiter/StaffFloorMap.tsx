@@ -4,7 +4,7 @@ import {
   CheckCircle2,
   Clock,
   KeyRound,
-  RotateCcw,
+  ShieldCheck,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -13,17 +13,14 @@ import type {
   TableConfig,
   TableSession,
   TableState,
-  WaiterProfile,
 } from '../../lib/types';
 
 interface StaffFloorMapProps {
   tables: TableConfig[];
   sessions: Record<string, TableSession>;
   orders: Order[];
-  activeWaiter: WaiterProfile;
   onSelectTable: (table: TableConfig) => void;
-  onApproachOrder: (orderId: string) => void;
-  onReleaseOrder: (orderId: string) => void;
+  onConfirmOrderByWaiter: (orderId: string) => void;
   onApproveRepeatOrder: (orderId: string) => void;
 }
 
@@ -64,7 +61,7 @@ const STATE_STYLES: Record<
   needs_otp: {
     card: 'border-amber-400 bg-amber-50/70 shadow-md ring-2 ring-amber-300/60',
     badge: 'bg-amber-500 text-stone-950 animate-pulse',
-    label: 'New Order • Approach',
+    label: 'New Order • OTP Ready',
   },
   active: {
     card: 'border-indigo-300 bg-indigo-50/50 hover:border-indigo-400',
@@ -77,34 +74,28 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
   tables,
   sessions,
   orders,
-  activeWaiter,
   onSelectTable,
-  onApproachOrder,
-  onReleaseOrder,
+  onConfirmOrderByWaiter,
   onApproveRepeatOrder,
 }) => {
   const awaitingOrders = orders.filter((o) => o.status === 'awaiting_otp');
 
   return (
     <div className="space-y-5">
-      {/* Broadcast Incoming Orders Awaiting OTP */}
+      {/* Broadcast Incoming Orders + Visible 4-Digit OTP to ALL Waiters */}
       {awaitingOrders.length > 0 && (
         <div className="rounded-3xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3 shadow-sm">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-amber-950 font-extrabold text-sm">
               <KeyRound className="w-4 h-4 text-amber-700" />
               <span>
-                Incoming Order Requests ({awaitingOrders.length}) — Approach Table & Share OTP
+                Incoming Order Requests ({awaitingOrders.length}) — Open to Any Free Waiter
               </span>
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             {awaitingOrders.map((order) => {
-              const isMine = order.verifyingWaiterId === activeWaiter.id;
-              const isTakenByOther = Boolean(
-                order.verifyingWaiterId && !isMine
-              );
               const isRepeatVerifiedTable = Boolean(
                 sessions[order.tableId]?.otpVerified
               );
@@ -131,63 +122,40 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
                     </span>
                   </div>
 
-                  {!order.verifyingWaiterId && (
-                    <div className="flex flex-wrap gap-2">
-                      {isRepeatVerifiedTable && (
-                        <button
-                          type="button"
-                          onClick={() => onApproveRepeatOrder(order.id)}
-                          className="flex-1 rounded-xl bg-emerald-600 py-2.5 px-3 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 transition"
-                        >
-                          1-Tap Approve Repeat Order
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onApproachOrder(order.id)}
-                        className="flex-1 rounded-xl bg-stone-900 py-2.5 px-3 text-xs font-extrabold text-amber-300 shadow-sm hover:bg-stone-800 transition"
-                      >
-                        Approach Table & View OTP
-                      </button>
-                    </div>
-                  )}
-
-                  {isMine && (
-                    <div className="rounded-2xl bg-stone-950 p-3.5 text-white space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                          Share this OTP with guest
-                        </span>
-                        <span className="text-2xl font-mono font-black tracking-[0.25em] text-white">
-                          {order.orderOtp}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-stone-300">
-                        Waiting for guest at {order.tableName} to enter{' '}
-                        <span className="font-bold text-white">
-                          {order.orderOtp}
-                        </span>{' '}
-                        on their phone...
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => onReleaseOrder(order.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-semibold text-stone-300 hover:text-white"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        Re-assign / Release Table
-                      </button>
-                    </div>
-                  )}
-
-                  {isTakenByOther && (
-                    <div className="flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2 text-xs font-bold text-stone-700">
-                      <UserCheck className="w-4 h-4 text-indigo-600 shrink-0" />
-                      <span>
-                        Being attended by {order.verifyingWaiterName}
+                  {/* Always-Visible 4-Digit OTP for Any Free Waiter */}
+                  <div className="rounded-2xl bg-stone-950 p-3.5 text-white flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 block">
+                        Table OTP (Share at Table)
+                      </span>
+                      <span className="text-[11px] text-stone-300">
+                        Walk to {order.tableName} & confirm
                       </span>
                     </div>
-                  )}
+                    <span className="text-2xl font-mono font-black tracking-[0.25em] text-white">
+                      {order.orderOtp}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {isRepeatVerifiedTable && (
+                      <button
+                        type="button"
+                        onClick={() => onApproveRepeatOrder(order.id)}
+                        className="flex-1 rounded-xl bg-emerald-600 py-2.5 px-3 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 transition"
+                      >
+                        1-Tap Approve Repeat
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onConfirmOrderByWaiter(order.id)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-stone-900 py-2.5 px-3 text-xs font-extrabold text-amber-300 shadow-sm hover:bg-stone-800 transition"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      Confirm OTP & Claim Table
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -201,7 +169,7 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
           <span className="h-2 w-2 rounded-full bg-stone-400" /> Available
         </span>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-amber-900">
-          <span className="h-2 w-2 rounded-full bg-amber-500" /> New Order • Approach
+          <span className="h-2 w-2 rounded-full bg-amber-500" /> New Order • OTP Ready
         </span>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-1 text-indigo-900">
           <span className="h-2 w-2 rounded-full bg-indigo-600" /> Claimed & Active
@@ -219,9 +187,6 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
               o.tableId === table.id &&
               o.status !== 'paid' &&
               o.status !== 'cancelled'
-          );
-          const approachingOrder = tableOrders.find(
-            (o) => o.status === 'awaiting_otp'
           );
 
           return (
@@ -245,14 +210,6 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
                     <span className="inline-flex items-center gap-1">
                       <Users className="w-3.5 h-3.5" /> {table.seats} seats
                     </span>
-                    {approachingOrder?.verifyingWaiterName && (
-                      <>
-                        <span>•</span>
-                        <span className="font-bold text-amber-800">
-                          Attending: {approachingOrder.verifyingWaiterName}
-                        </span>
-                      </>
-                    )}
                   </div>
                 </div>
 
@@ -267,7 +224,7 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
                 {table.assignedWaiterName ? (
                   <span className="inline-flex items-center gap-1 font-bold text-indigo-800">
                     <UserCheck className="w-3.5 h-3.5" />
-                    {table.assignedWaiterName}
+                    {table.name} is handled by {table.assignedWaiterName}
                   </span>
                 ) : (
                   <span className="text-stone-400">Unclaimed</span>

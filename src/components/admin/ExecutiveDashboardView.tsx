@@ -68,7 +68,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         [
           o.id,
           `"${o.tableName}"`,
-          `"${o.waiterName ?? o.verifyingWaiterName ?? 'Unassigned'}"`,
+          `"${o.waiterName ?? 'Unassigned'}"`,
           o.status,
           `"${o.paymentMethod ?? 'Pending'}"`,
           o.subtotal,
@@ -210,9 +210,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
                     0
                   );
                   const ownerName =
-                    t.assignedWaiterName ??
-                    latest?.waiterName ??
-                    latest?.verifyingWaiterName;
+                    t.assignedWaiterName ?? latest?.waiterName;
 
                   return (
                     <tr key={t.id}>
@@ -223,7 +221,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
                       <td className="py-3 font-semibold text-stone-800">
                         {ownerName ? (
                           <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
-                            {ownerName}
+                            {t.name} is handled by {ownerName}
                           </span>
                         ) : (
                           <span className="text-stone-400">—</span>
@@ -337,8 +335,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {state.orders.map((order) => {
-                  const attributedWaiter =
-                    order.waiterName ?? order.verifyingWaiterName;
+                  const attributedWaiter = order.waiterName;
                   return (
                     <tr key={order.id}>
                       <td className="py-3 font-mono font-bold text-stone-900">

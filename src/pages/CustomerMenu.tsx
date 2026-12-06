@@ -136,8 +136,12 @@ export const CustomerMenu: React.FC = () => {
     }
   };
 
-  const handleConfirmOtp = (orderId: string, otp: string) => {
-    const res = confirmOrderWithOtp(orderId, otp);
+  const handleConfirmOtp = (
+    orderId: string,
+    otp: string,
+    waiter?: import('../lib/types').WaiterProfile
+  ) => {
+    const res = confirmOrderWithOtp(orderId, otp, waiter);
     if (res.ok) {
       setPendingOtpOrderId(null);
       setViewMode('tracker');
@@ -206,12 +210,10 @@ export const CustomerMenu: React.FC = () => {
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 shadow-xs">
             <div>
               <p className="text-xs font-extrabold text-amber-950">
-                Order #{awaitingOtpOrders[0].id} awaiting confirmation
+                Waiting to confirm your order by OTP (#{awaitingOtpOrders[0].id})
               </p>
               <p className="text-[11px] text-amber-800">
-                {awaitingOtpOrders[0].verifyingWaiterName
-                  ? `${awaitingOtpOrders[0].verifyingWaiterName} is approaching with your 4-digit OTP.`
-                  : 'Your server is on the way with your 4-digit OTP.'}
+                Your server will share the 4-digit code at your table — or tilt your NoWave lamp for service.
               </p>
             </div>
             <button
@@ -467,7 +469,7 @@ export const CustomerMenu: React.FC = () => {
         <TableOrderVerificationModal
           tableName={tableName}
           orderId={pendingOtpOrder.id}
-          verifyingWaiterName={pendingOtpOrder.verifyingWaiterName}
+          waiters={state.waiters}
           onClose={() => setPendingOtpOrderId(null)}
           onConfirmOtp={handleConfirmOtp}
         />

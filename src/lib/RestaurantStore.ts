@@ -338,7 +338,8 @@ class RestaurantStoreEngine {
 
   confirmOrderWithOtp(
     orderId: string,
-    enteredOtp: string
+    enteredOtp: string,
+    waiter?: WaiterProfile
   ): { ok: boolean; error?: string } {
     const order = this.state.orders.find((o) => o.id === orderId);
     if (!order) {
@@ -351,14 +352,18 @@ class RestaurantStoreEngine {
       return {
         ok: false,
         error:
-          'Incorrect 4-digit OTP. Ask your approaching server for the code on their screen.',
+          'Incorrect 4-digit OTP. Ask your server at the table for the 4-digit code.',
       };
     }
 
     const now = Date.now();
-    const waiterId = order.verifyingWaiterId;
-    const waiterName = order.verifyingWaiterName;
-    const autoCounter = this.state.settings.kitchenDispatchMode === 'auto_counter';
+    const existingTable = this.state.tables.find((t) => t.id === order.tableId);
+    const waiterId =
+      waiter?.id ?? order.waiterId ?? existingTable?.assignedWaiterId;
+    const waiterName =
+      waiter?.name ?? order.waiterName ?? existingTable?.assignedWaiterName;
+    const autoCounter =
+      this.state.settings.kitchenDispatchMode === 'auto_counter';
 
     this.commit((prev) => ({
       ...prev,
@@ -381,7 +386,8 @@ class RestaurantStoreEngine {
             startedAt: now,
           }),
           otpVerified: true,
-          assignedWaiterId: waiterId ?? prev.sessions[order.tableId]?.assignedWaiterId,
+          assignedWaiterId:
+            waiterId ?? prev.sessions[order.tableId]?.assignedWaiterId,
           assignedWaiterName:
             waiterName ?? prev.sessions[order.tableId]?.assignedWaiterName,
           lastActivityAt: now,
@@ -396,14 +402,26 @@ class RestaurantStoreEngine {
               verifiedAt: now,
               orderedAtKitchenAt: autoCounter ? now : o.orderedAtKitchenAt,
               updatedAt: now,
-              waiterId: waiterId ?? o.waiterId,
-              waiterName: waiterName ?? o.waiterName,
+              waiterId,
+              waiterName,
             }
           : o
       ),
     }));
 
     return { ok: true };
+  }
+
+  confirmOrderByWaiter(
+    orderId: string,
+    waiter: WaiterProfile
+  ): { ok: boolean; error?: string } {
+    const order = this.state.orders.find((o) => o.id === orderId);
+    if (!order) return { ok: false, error: 'Order not found.' };
+    if (order.status !== 'awaiting_otp') {
+      return { ok: false, error: 'Order is already confirmed.' };
+    }
+    return this.confirmOrderWithOtp(orderId, order.orderOtp ?? '', waiter);
   }
 
   placeCaptainOrder(
@@ -692,52 +710,6 @@ class RestaurantStoreEngine {
   }
 
   // --- Waiter Actions ---
-  approachOrder(
-    orderId: string,
-    waiter: WaiterProfile
-  ): { ok: boolean; error?: string } {
-    const order = this.state.orders.find((o) => o.id === orderId);
-    if (!order) return { ok: false, error: 'Order not found' };
-    if (order.verifyingWaiterId && order.verifyingWaiterId !== waiter.id) {
-      return {
-        ok: false,
-        error: `Already being attended by ${order.verifyingWaiterName}`,
-      };
-    }
-
-    this.commit((prev) => ({
-      ...prev,
-      orders: prev.orders.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              verifyingWaiterId: waiter.id,
-              verifyingWaiterName: waiter.name,
-              updatedAt: Date.now(),
-            }
-          : o
-      ),
-    }));
-
-    return { ok: true };
-  }
-
-  releaseApproachingOrder(orderId: string) {
-    this.commit((prev) => ({
-      ...prev,
-      orders: prev.orders.map((o) =>
-        o.id === orderId && o.status === 'awaiting_otp'
-          ? {
-              ...o,
-              verifyingWaiterId: undefined,
-              verifyingWaiterName: undefined,
-              updatedAt: Date.now(),
-            }
-          : o
-      ),
-    }));
-  }
-
   claimTable(tableId: string, waiter: WaiterProfile) {
     const now = Date.now();
     this.commit((prev) => ({
@@ -1002,8 +974,8 @@ export function useRestaurantStore() {
   );
 
   const confirmOrderWithOtp = useCallback(
-    (orderId: string, otp: string) =>
-      restaurantStore.confirmOrderWithOtp(orderId, otp),
+    (orderId: string, otp: string, waiter?: WaiterProfile) =>
+      restaurantStore.confirmOrderWithOtp(orderId, otp, waiter),
     []
   );
 

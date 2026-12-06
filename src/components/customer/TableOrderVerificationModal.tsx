@@ -1,22 +1,27 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { LockKeyhole, ShieldAlert, UserCheck, X } from 'lucide-react';
+import { LockKeyhole, ShieldAlert, X } from 'lucide-react';
+import type { WaiterProfile } from '../../lib/types';
 
 interface TableOrderVerificationModalProps {
   tableName: string;
   orderId: string;
-  verifyingWaiterName?: string;
+  waiters: WaiterProfile[];
   onClose: () => void;
   onConfirmOtp: (
     orderId: string,
-    otp: string
+    otp: string,
+    waiter?: WaiterProfile
   ) => { ok: boolean; error?: string };
 }
 
 export const TableOrderVerificationModal: React.FC<
   TableOrderVerificationModalProps
-> = ({ tableName, orderId, verifyingWaiterName, onClose, onConfirmOtp }) => {
+> = ({ tableName, orderId, waiters, onClose, onConfirmOtp }) => {
   const [otp, setOtp] = useState('');
+  const [selectedWaiterId, setSelectedWaiterId] = useState<string>(
+    waiters[0]?.id ?? ''
+  );
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -25,7 +30,8 @@ export const TableOrderVerificationModal: React.FC<
       setError('Please enter the 4-digit OTP shared by your server.');
       return;
     }
-    const res = onConfirmOtp(orderId, otp.trim());
+    const chosenWaiter = waiters.find((w) => w.id === selectedWaiterId);
+    const res = onConfirmOtp(orderId, otp.trim(), chosenWaiter);
     if (!res.ok) {
       setError(res.error ?? 'Invalid OTP');
     } else {
@@ -54,27 +60,15 @@ export const TableOrderVerificationModal: React.FC<
         </div>
 
         <h3 className="mt-4 text-lg font-bold text-stone-900">
-          Order Request Sent! ({tableName})
+          Confirm Order ({tableName})
         </h3>
-        <p className="mt-1 text-xs text-stone-600 leading-relaxed">
-          Your server is on the way—enter the{' '}
-          <span className="font-semibold text-stone-900">4-digit OTP</span>{' '}
-          they share with you to confirm your order.
+        <p className="mt-1.5 text-xs text-stone-600 leading-relaxed">
+          Waiting to confirm your order by OTP. Your server will share the{' '}
+          <span className="font-semibold text-stone-900">4-digit code</span> at
+          your table — or tilt your NoWave lamp for service.
         </p>
 
-        {verifyingWaiterName ? (
-          <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-800">
-            <UserCheck className="w-3.5 h-3.5" />
-            {verifyingWaiterName} is approaching your table
-          </div>
-        ) : (
-          <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs font-semibold text-amber-900">
-            <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-            Waiting for a server to approach...
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <input
             type="text"
             inputMode="numeric"
@@ -88,6 +82,30 @@ export const TableOrderVerificationModal: React.FC<
             autoFocus
             className="w-full rounded-2xl border-2 border-stone-200 bg-stone-50 py-3.5 text-center text-2xl font-bold tracking-[0.6em] text-stone-900 focus:border-stone-900 focus:bg-white focus:outline-none"
           />
+
+          {waiters.length > 0 && (
+            <div>
+              <label className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                Server who shared the OTP
+              </label>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {waiters.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => setSelectedWaiterId(w.id)}
+                    className={`rounded-xl px-2.5 py-1 text-xs font-bold border transition ${
+                      selectedWaiterId === w.id
+                        ? 'border-stone-900 bg-stone-900 text-amber-300'
+                        : 'border-stone-200 bg-stone-50 text-stone-700'
+                    }`}
+                  >
+                    {w.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {error && (
             <div className="flex items-start gap-2 rounded-xl bg-rose-50 p-3 text-xs font-medium text-rose-700 border border-rose-200">

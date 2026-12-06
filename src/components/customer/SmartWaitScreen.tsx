@@ -143,9 +143,9 @@ export const SmartWaitScreen: React.FC<SmartWaitScreenProps> = ({
                 : `Estimated prep: ~${remainingMins} mins`}
             </h3>
           </div>
-          {latestOrder.waiterName && (
-            <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">
-              Waiter: {latestOrder.waiterName}
+          {latestOrder.waiterName && latestOrder.status !== 'awaiting_otp' && (
+            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900">
+              {latestOrder.tableName} is handled by {latestOrder.waiterName}
             </span>
           )}
         </div>

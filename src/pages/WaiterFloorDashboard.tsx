@@ -288,12 +288,11 @@ export const WaiterFloorDashboard: React.FC = () => {
             tables={state.tables}
             sessions={state.sessions}
             orders={state.orders}
-            activeWaiter={activeWaiter}
             onSelectTable={handleOpenTable}
-            onApproachOrder={(orderId) =>
-              store.approachOrder(orderId, activeWaiter)
-            }
-            onReleaseOrder={(orderId) => store.releaseApproachingOrder(orderId)}
+            onConfirmOrderByWaiter={(orderId) => {
+              store.confirmOrderByWaiter(orderId, activeWaiter);
+              setActiveTab('my_tables');
+            }}
             onApproveRepeatOrder={(orderId) =>
               store.approveRepeatOrder(orderId, activeWaiter)
             }
@@ -341,7 +340,7 @@ export const WaiterFloorDashboard: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-xs text-stone-400">
-                        {table.zone} • Claimed by {activeWaiter.name}
+                        {table.zone} • {table.name} is handled by {activeWaiter.name}
                       </p>
                     </div>
 
