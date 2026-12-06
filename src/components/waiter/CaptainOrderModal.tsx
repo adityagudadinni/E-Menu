@@ -41,12 +41,36 @@ export const CaptainOrderModal: React.FC<CaptainOrderModalProps> = ({
     );
   }, [menuItems, search]);
 
+  const getPortionOptions = (
+    item: MenuItem
+  ): Array<{ label: PortionSize; price: number }> => {
+    const opts: Array<{ label: PortionSize; price: number }> = [];
+    if (item.portionPrices) {
+      if (typeof item.portionPrices.qtr === 'number') {
+        opts.push({ label: 'Qtr', price: item.portionPrices.qtr });
+      }
+      if (typeof item.portionPrices.half === 'number') {
+        opts.push({ label: 'Half', price: item.portionPrices.half });
+      }
+      if (typeof item.portionPrices.full === 'number') {
+        opts.push({ label: 'Full', price: item.portionPrices.full });
+      }
+    } else if (item.supportsHalfPortion && item.halfPrice) {
+      opts.push({ label: 'Half', price: item.halfPrice });
+      opts.push({ label: 'Full', price: item.price });
+    }
+    if (opts.length === 0) {
+      opts.push({ label: 'Regular', price: item.price });
+    }
+    return opts;
+  };
+
   const addDish = (item: MenuItem) => {
-    const portion = portionMap[item.id] ?? 'Full';
+    const opts = getPortionOptions(item);
+    const chosenPortion = portionMap[item.id] ?? opts[0].label;
+    const matched = opts.find((o) => o.label === chosenPortion) ?? opts[0];
     const spice = spiceMap[item.id] ?? 'Medium';
     const notes = notesMap[item.id]?.trim();
-    const unitPrice =
-      portion === 'Half' && item.halfPrice ? item.halfPrice : item.price;
 
     setCart((prev) => [
       ...prev,
@@ -57,14 +81,14 @@ export const CaptainOrderModal: React.FC<CaptainOrderModalProps> = ({
         menuItemId: item.id,
         name: item.name,
         quantity: 1,
-        unitPrice,
-        portion,
+        unitPrice: matched.price,
+        portion: matched.label,
         spiceLevel: item.supportsSpiceLevel ? spice : 'Mild',
         addons: [],
         specialNotes: notes || undefined,
         isVeg: item.isVeg,
         kitchenCounter: item.kitchenCounter,
-        itemStatus: 'preparing',
+        itemStatus: 'cooking',
       },
     ]);
     setNotesMap((p) => ({ ...p, [item.id]: '' }));
@@ -150,7 +174,10 @@ export const CaptainOrderModal: React.FC<CaptainOrderModalProps> = ({
 
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
               {filteredMenu.map((item) => {
-                const portion = portionMap[item.id] ?? 'Full';
+                const opts = getPortionOptions(item);
+                const portion = portionMap[item.id] ?? opts[0].label;
+                const matched =
+                  opts.find((o) => o.label === portion) ?? opts[0];
                 const spice = spiceMap[item.id] ?? 'Medium';
                 return (
                   <div
@@ -164,10 +191,7 @@ export const CaptainOrderModal: React.FC<CaptainOrderModalProps> = ({
                         </p>
                         <p className="text-xs text-stone-500">
                           {currencySymbol}
-                          {portion === 'Half' && item.halfPrice
-                            ? item.halfPrice
-                            : item.price}{' '}
-                          • {item.isVeg ? 'Veg' : 'Non-Veg'}
+                          {matched.price} • {item.isVeg ? 'Veg' : 'Non-Veg'}
                         </p>
                       </div>
                       <button
@@ -180,9 +204,9 @@ export const CaptainOrderModal: React.FC<CaptainOrderModalProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {item.supportsHalfPortion && item.halfPrice && (
+                      {opts.length > 1 && (
                         <select
-                          value={portion}
+                          value={matched.label}
                           onChange={(e) =>
                             setPortionMap((p) => ({
                               ...p,
@@ -191,8 +215,12 @@ export const CaptainOrderModal: React.FC<CaptainOrderModalProps> = ({
                           }
                           className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-semibold"
                         >
-                          <option value="Full">Full</option>
-                          <option value="Half">Half</option>
+                          {opts.map((o) => (
+                            <option key={o.label} value={o.label}>
+                              {o.label} ({currencySymbol}
+                              {o.price})
+                            </option>
+                          ))}
                         </select>
                       )}
                       {item.supportsSpiceLevel && (

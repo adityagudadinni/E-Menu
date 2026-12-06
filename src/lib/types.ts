@@ -16,8 +16,14 @@ export type DietaryTag =
   | 'Jain'
   | 'Spicy';
 
-export type PortionSize = 'Half' | 'Full';
+export type PortionSize = 'Qtr' | 'Half' | 'Full' | 'Regular';
 export type SpiceLevel = 'Mild' | 'Medium' | 'Spicy';
+
+export interface PortionPrices {
+  qtr?: number;
+  half?: number;
+  full?: number;
+}
 
 export type KitchenCounter =
   | 'tandoor_grill'
@@ -72,6 +78,8 @@ export interface MenuItem {
   description: string;
   price: number;
   halfPrice?: number;
+  portionPrices?: PortionPrices;
+  isSeasonal?: boolean;
   isVeg: boolean;
   imageUrl: string;
   tags: DietaryTag[];
@@ -96,7 +104,7 @@ export interface OrderItem {
   isVeg: boolean;
   categoryName?: string;
   kitchenCounter: KitchenCounter;
-  itemStatus?: 'preparing' | 'ready';
+  itemStatus?: 'cooking' | 'ready' | 'served';
 }
 
 export interface Order {

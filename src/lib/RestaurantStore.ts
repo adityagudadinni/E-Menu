@@ -15,7 +15,7 @@ import type {
 } from './types';
 import { INITIAL_RESTAURANT_STATE, generateOtp } from './seedData';
 
-const STORAGE_KEY = 'nowave_emenu_state_v1';
+const STORAGE_KEY = 'nowave_emenu_state_v2';
 const REALTIME_CHANNEL = 'nowave_realtime_bus';
 
 export const isSupabaseConfigured = Boolean(
@@ -294,7 +294,7 @@ class RestaurantStoreEngine {
       id: `ORD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
       tableId: table.id,
       tableName: table.name,
-      items: items.map((i) => ({ ...i, itemStatus: 'preparing' })),
+      items: items.map((i) => ({ ...i, itemStatus: 'cooking' })),
       status: 'awaiting_otp',
       orderOtp: dynamicOtp,
       subtotal,
@@ -461,7 +461,7 @@ class RestaurantStoreEngine {
       id: `ORD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
       tableId: table.id,
       tableName: table.name,
-      items: items.map((i) => ({ ...i, itemStatus: 'preparing' })),
+      items: items.map((i) => ({ ...i, itemStatus: 'cooking' })),
       status: autoCounter ? 'preparing' : 'confirmed',
       subtotal,
       taxAmount,
@@ -546,20 +546,20 @@ class RestaurantStoreEngine {
       ...prev,
       orders: prev.orders.map((o) => {
         if (o.id !== orderId) return o;
-        const nextItems = o.items.map((item) =>
-          item.id === orderItemId
-            ? {
-                ...item,
-                itemStatus: (item.itemStatus === 'ready'
-                  ? 'preparing'
-                  : 'ready') as 'preparing' | 'ready',
-              }
-            : item
+        const nextItems = o.items.map((item) => {
+          if (item.id !== orderItemId || item.itemStatus === 'served') {
+            return item;
+          }
+          const nextItemStatus: 'cooking' | 'ready' =
+            item.itemStatus === 'ready' ? 'cooking' : 'ready';
+          return { ...item, itemStatus: nextItemStatus };
+        });
+        const allReadyOrServed = nextItems.every(
+          (i) => i.itemStatus === 'ready' || i.itemStatus === 'served'
         );
-        const allReady = nextItems.every((i) => i.itemStatus === 'ready');
         const nextStatus =
           o.status === 'preparing' || o.status === 'ready'
-            ? allReady
+            ? allReadyOrServed
               ? 'ready'
               : 'preparing'
             : o.status;
@@ -567,6 +567,29 @@ class RestaurantStoreEngine {
           ...o,
           items: nextItems,
           status: nextStatus,
+          updatedAt: now,
+        };
+      }),
+    }));
+  }
+
+  markOrderItemServed(orderId: string, orderItemId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) => {
+        if (o.id !== orderId) return o;
+        const nextItems = o.items.map((item) =>
+          item.id === orderItemId
+            ? { ...item, itemStatus: 'served' as const }
+            : item
+        );
+        const allServed = nextItems.every((i) => i.itemStatus === 'served');
+        return {
+          ...o,
+          items: nextItems,
+          status: allServed ? 'served' : o.status,
+          servedAt: allServed ? now : o.servedAt,
           updatedAt: now,
         };
       }),
@@ -757,7 +780,19 @@ class RestaurantStoreEngine {
     }));
   }
 
-  markOrderServed(orderId: string) {
+  markOrderServed(orderId: string): { ok: boolean; error?: string } {
+    const order = this.state.orders.find((o) => o.id === orderId);
+    if (!order) return { ok: false, error: 'Order not found.' };
+    const unservedCount = order.items.filter(
+      (i) => i.itemStatus !== 'served'
+    ).length;
+    if (unservedCount > 0) {
+      return {
+        ok: false,
+        error: `Cannot mark order served yet: ${unservedCount} item(s) are still cooking or unserved.`,
+      };
+    }
+
     const now = Date.now();
     this.commit((prev) => ({
       ...prev,
@@ -772,6 +807,7 @@ class RestaurantStoreEngine {
           : o
       ),
     }));
+    return { ok: true };
   }
 
   transferTable(tableId: string, targetWaiterId: string) {

@@ -148,11 +148,14 @@ export const KitchenCounterBoard: React.FC = () => {
                     <div className="mt-3 space-y-2.5">
                       {matchingItems.map((item) => {
                         const isReady = item.itemStatus === 'ready';
+                        const isServed = item.itemStatus === 'served';
                         return (
                           <div
                             key={item.id}
                             className={`rounded-2xl p-3 border transition ${
-                              isReady
+                              isServed
+                                ? 'border-stone-700 bg-stone-950/40 opacity-60'
+                                : isReady
                                 ? 'border-emerald-500/50 bg-emerald-950/40'
                                 : 'border-stone-800 bg-stone-950/80'
                             }`}
@@ -173,20 +176,26 @@ export const KitchenCounterBoard: React.FC = () => {
                                 )}
                               </div>
 
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  store.toggleOrderItemReady(order.id, item.id)
-                                }
-                                className={`shrink-0 inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
-                                  isReady
-                                    ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
-                                    : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
-                                }`}
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                {isReady ? 'Ready for Runner' : 'Mark Ready'}
-                              </button>
+                              {isServed ? (
+                                <span className="shrink-0 rounded-xl bg-stone-800 px-3 py-2 text-xs font-bold text-stone-400">
+                                  Served
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    store.toggleOrderItemReady(order.id, item.id)
+                                  }
+                                  className={`shrink-0 inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
+                                    isReady
+                                      ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
+                                      : 'bg-stone-800 text-stone-200 hover:bg-stone-700'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {isReady ? 'Ready for Runner' : 'Mark Ready'}
+                                </button>
+                              )}
                             </div>
                           </div>
                         );

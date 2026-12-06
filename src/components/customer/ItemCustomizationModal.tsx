@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Flame, Minus, Plus, X } from 'lucide-react';
 import type {
@@ -24,14 +24,40 @@ export const ItemCustomizationModal: React.FC<ItemCustomizationModalProps> = ({
   onClose,
   onAddToCart,
 }) => {
-  const [portion, setPortion] = useState<PortionSize>('Full');
+  const portionOptions = useMemo<Array<{ label: PortionSize; price: number }>>(
+    () => {
+      const opts: Array<{ label: PortionSize; price: number }> = [];
+      if (item.portionPrices) {
+        if (typeof item.portionPrices.qtr === 'number') {
+          opts.push({ label: 'Qtr', price: item.portionPrices.qtr });
+        }
+        if (typeof item.portionPrices.half === 'number') {
+          opts.push({ label: 'Half', price: item.portionPrices.half });
+        }
+        if (typeof item.portionPrices.full === 'number') {
+          opts.push({ label: 'Full', price: item.portionPrices.full });
+        }
+      } else if (item.supportsHalfPortion && item.halfPrice) {
+        opts.push({ label: 'Half', price: item.halfPrice });
+        opts.push({ label: 'Full', price: item.price });
+      }
+      if (opts.length === 0) {
+        opts.push({ label: 'Regular', price: item.price });
+      }
+      return opts;
+    },
+    [item]
+  );
+
+  const [portion, setPortion] = useState<PortionSize>(portionOptions[0].label);
   const [spiceLevel, setSpiceLevel] = useState<SpiceLevel>('Medium');
   const [selectedAddons, setSelectedAddons] = useState<AddonOption[]>([]);
   const [specialNotes, setSpecialNotes] = useState('');
   const [quantity, setQuantity] = useState(1);
 
-  const basePrice =
-    portion === 'Half' && item.halfPrice ? item.halfPrice : item.price;
+  const selectedPortionObj =
+    portionOptions.find((p) => p.label === portion) ?? portionOptions[0];
+  const basePrice = selectedPortionObj.price;
   const addonsTotal = selectedAddons.reduce((sum, a) => sum + a.price, 0);
   const unitTotal = basePrice + addonsTotal;
 
@@ -50,13 +76,14 @@ export const ItemCustomizationModal: React.FC<ItemCustomizationModalProps> = ({
       name: item.name,
       quantity,
       unitPrice: basePrice,
-      portion,
+      portion: selectedPortionObj.label,
       spiceLevel: item.supportsSpiceLevel ? spiceLevel : 'Mild',
       addons: selectedAddons,
       specialNotes: specialNotes.trim() || undefined,
       isVeg: item.isVeg,
       categoryName,
       kitchenCounter: item.kitchenCounter,
+      itemStatus: 'cooking',
     });
     onClose();
   };
@@ -104,31 +131,34 @@ export const ItemCustomizationModal: React.FC<ItemCustomizationModalProps> = ({
             <p className="mt-1 text-sm text-stone-600">{item.description}</p>
           </div>
 
-          {/* Portion Size */}
-          {item.supportsHalfPortion && item.halfPrice && (
+          {/* Dynamic Portion Size (Qtr / Half / Full / Regular) */}
+          {portionOptions.length > 1 && (
             <div>
               <label className="text-xs font-bold uppercase tracking-wider text-stone-500">
                 Portion Size
               </label>
-              <div className="mt-2 grid grid-cols-2 gap-2.5">
-                {(['Half', 'Full'] as PortionSize[]).map((p) => {
-                  const price = p === 'Half' ? item.halfPrice! : item.price;
-                  const active = portion === p;
+              <div
+                className={`mt-2 grid gap-2.5 ${
+                  portionOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                }`}
+              >
+                {portionOptions.map((opt) => {
+                  const active = selectedPortionObj.label === opt.label;
                   return (
                     <button
-                      key={p}
+                      key={opt.label}
                       type="button"
-                      onClick={() => setPortion(p)}
-                      className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-sm font-semibold transition ${
+                      onClick={() => setPortion(opt.label)}
+                      className={`flex flex-col items-center justify-center rounded-2xl border px-3 py-2.5 text-sm font-semibold transition ${
                         active
                           ? 'border-stone-900 bg-stone-900 text-white'
                           : 'border-stone-200 bg-stone-50 text-stone-800 hover:border-stone-300'
                       }`}
                     >
-                      <span>{p}</span>
-                      <span>
+                      <span className="text-xs uppercase">{opt.label}</span>
+                      <span className="font-extrabold">
                         {currencySymbol}
-                        {price}
+                        {opt.price}
                       </span>
                     </button>
                   );
@@ -220,7 +250,7 @@ export const ItemCustomizationModal: React.FC<ItemCustomizationModalProps> = ({
               rows={2}
               value={specialNotes}
               onChange={(e) => setSpecialNotes(e.target.value)}
-              placeholder="e.g., Jain prep (no onion/garlic), nut allergy, extra crispy..."
+              placeholder="e.g., Extra spicy, less oil, no onion/garlic..."
               className="mt-2 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-900 focus:bg-white focus:outline-none"
             />
           </div>

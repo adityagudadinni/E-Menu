@@ -351,17 +351,36 @@ export const CustomerMenu: React.FC = () => {
                         {item.description}
                       </p>
 
-                      <div className="mt-3 flex items-center justify-between">
-                        <span className="text-sm font-extrabold text-stone-900">
-                          {state.settings.currencySymbol}
-                          {item.price}
-                          {item.supportsHalfPortion && item.halfPrice && (
-                            <span className="ml-1 text-[11px] font-normal text-stone-500">
-                              (Half {state.settings.currencySymbol}
-                              {item.halfPrice})
+                      <div className="mt-3 flex items-center justify-between gap-2">
+                        <div className="text-sm font-extrabold text-stone-900">
+                          {item.portionPrices ? (
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm">
+                              {typeof item.portionPrices.qtr === 'number' && (
+                                <span>
+                                  Qtr {state.settings.currencySymbol}
+                                  {item.portionPrices.qtr}
+                                </span>
+                              )}
+                              {typeof item.portionPrices.half === 'number' && (
+                                <span>
+                                  Half {state.settings.currencySymbol}
+                                  {item.portionPrices.half}
+                                </span>
+                              )}
+                              {typeof item.portionPrices.full === 'number' && (
+                                <span>
+                                  Full {state.settings.currencySymbol}
+                                  {item.portionPrices.full}
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span>
+                              {state.settings.currencySymbol}
+                              {item.price}
                             </span>
                           )}
-                        </span>
+                        </div>
 
                         {item.inStock ? (
                           <button

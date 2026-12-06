@@ -61,6 +61,7 @@ export const WaiterFloorDashboard: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'floor' | 'my_tables'>('floor');
   const [muted, setMuted] = useState(false);
   const [captainModalOpen, setCaptainModalOpen] = useState(false);
+  const [serveWarning, setServeWarning] = useState<string | null>(null);
   const [voidTarget, setVoidTarget] = useState<{
     orderId: string;
     itemId: string;
@@ -282,7 +283,19 @@ export const WaiterFloorDashboard: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pt-5">
+      <main className="mx-auto max-w-5xl px-4 pt-5 space-y-4">
+        {serveWarning && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-900 shadow-xs">
+            <span>{serveWarning}</span>
+            <button
+              type="button"
+              onClick={() => setServeWarning(null)}
+              className="rounded-lg bg-rose-200/70 px-2.5 py-1 text-[11px] hover:bg-rose-200"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {activeTab === 'floor' ? (
           <StaffFloorMap
             tables={state.tables}
@@ -454,13 +467,25 @@ export const WaiterFloorDashboard: React.FC = () => {
                                   order.status === 'ready') && (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      store.markOrderServed(order.id)
-                                    }
+                                    onClick={() => {
+                                      const res = store.markOrderServed(
+                                        order.id
+                                      );
+                                      if (!res.ok) {
+                                        setServeWarning(
+                                          res.error ??
+                                            'All items must be served before closing.'
+                                        );
+                                        window.setTimeout(
+                                          () => setServeWarning(null),
+                                          4500
+                                        );
+                                      }
+                                    }}
                                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-md hover:bg-emerald-700"
                                   >
                                     <UtensilsCrossed className="w-4 h-4" />
-                                    Mark Served
+                                    Mark Order Served
                                   </button>
                                 )}
 
@@ -491,10 +516,38 @@ export const WaiterFloorDashboard: React.FC = () => {
                                             {item.quantity}x {item.name}
                                           </p>
                                           <div className="flex items-center gap-1.5 shrink-0">
-                                            {item.itemStatus === 'ready' && (
-                                              <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-extrabold text-white">
-                                                READY FOR RUNNER
+                                            {item.itemStatus === 'served' ? (
+                                              <span className="rounded-md bg-stone-200 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
+                                                SERVED
                                               </span>
+                                            ) : (
+                                              <>
+                                                {item.itemStatus === 'ready' ? (
+                                                  <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-extrabold text-white">
+                                                    READY FOR RUNNER
+                                                  </span>
+                                                ) : (
+                                                  <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
+                                                    COOKING
+                                                  </span>
+                                                )}
+                                                {(order.status === 'preparing' ||
+                                                  order.status === 'ready' ||
+                                                  order.status === 'confirmed') && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      store.markOrderItemServed(
+                                                        order.id,
+                                                        item.id
+                                                      )
+                                                    }
+                                                    className="rounded-md bg-stone-900 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-stone-700"
+                                                  >
+                                                    Mark Served
+                                                  </button>
+                                                )}
+                                              </>
                                             )}
                                             <span
                                               className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${

@@ -60,8 +60,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newItemName, setNewItemName] = useState('');
   const [newItemDesc, setNewItemDesc] = useState('');
   const [newItemPrice, setNewItemPrice] = useState('');
+  const [newItemQtrPrice, setNewItemQtrPrice] = useState('');
+  const [newItemHalfPrice, setNewItemHalfPrice] = useState('');
+  const [newItemFullPrice, setNewItemFullPrice] = useState('');
   const [newItemCategory, setNewItemCategory] = useState(
-    state.categories[0]?.id ?? 'cat-starters'
+    state.categories[0]?.id ?? 'cat-soups'
   );
   const [newItemCounter, setNewItemCounter] =
     useState<KitchenCounter>('main_kitchen');
@@ -102,7 +105,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleAddMenuItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newItemName.trim() || !newItemPrice) return;
+    if (!newItemName.trim()) return;
+    const qtr = newItemQtrPrice ? Number(newItemQtrPrice) : undefined;
+    const half = newItemHalfPrice ? Number(newItemHalfPrice) : undefined;
+    const full = newItemFullPrice ? Number(newItemFullPrice) : undefined;
+    const hasPortions =
+      typeof qtr === 'number' ||
+      typeof half === 'number' ||
+      typeof full === 'number';
+    const basePrice =
+      Number(newItemPrice) || qtr || half || full || 0;
+    if (!basePrice) return;
+
     const tags: DietaryTag[] = [newItemVeg ? 'Veg' : 'Non-Veg'];
     const item: MenuItem = {
       id: `item-${Date.now().toString(36)}`,
@@ -110,7 +124,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       name: newItemName.trim(),
       description:
         newItemDesc.trim() || 'Freshly prepared to order in our kitchen.',
-      price: Number(newItemPrice) || 250,
+      price: basePrice,
+      portionPrices: hasPortions ? { qtr, half, full } : undefined,
       isVeg: newItemVeg,
       imageUrl:
         newItemImg.trim() ||
@@ -127,6 +142,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setNewItemName('');
     setNewItemDesc('');
     setNewItemPrice('');
+    setNewItemQtrPrice('');
+    setNewItemHalfPrice('');
+    setNewItemFullPrice('');
     setNewItemImg('');
   };
 
@@ -584,6 +602,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </button>
                 </div>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  type="number"
+                  value={newItemQtrPrice}
+                  onChange={(e) => setNewItemQtrPrice(e.target.value)}
+                  placeholder="Qtr Price (optional ₹)"
+                  className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs focus:outline-none"
+                />
+                <input
+                  type="number"
+                  value={newItemHalfPrice}
+                  onChange={(e) => setNewItemHalfPrice(e.target.value)}
+                  placeholder="Half Price (optional ₹)"
+                  className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs focus:outline-none"
+                />
+                <input
+                  type="number"
+                  value={newItemFullPrice}
+                  onChange={(e) => setNewItemFullPrice(e.target.value)}
+                  placeholder="Full Price (optional ₹)"
+                  className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs focus:outline-none"
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="text"
@@ -624,8 +665,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {item.name}
                         </p>
                         <p className="text-xs text-stone-500">
-                          {state.settings.currencySymbol}
-                          {item.price} • {item.isVeg ? 'Veg' : 'Non-Veg'} •{' '}
+                          {item.portionPrices
+                            ? [
+                                typeof item.portionPrices.qtr === 'number'
+                                  ? `Qtr ${state.settings.currencySymbol}${item.portionPrices.qtr}`
+                                  : null,
+                                typeof item.portionPrices.half === 'number'
+                                  ? `Half ${state.settings.currencySymbol}${item.portionPrices.half}`
+                                  : null,
+                                typeof item.portionPrices.full === 'number'
+                                  ? `Full ${state.settings.currencySymbol}${item.portionPrices.full}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' / ')
+                            : `${state.settings.currencySymbol}${item.price}`}{' '}
+                          • {item.isVeg ? 'Veg' : 'Non-Veg'} •{' '}
                           <span className="font-semibold text-stone-700">
                             {KITCHEN_COUNTER_LABELS[item.kitchenCounter]}
                           </span>
