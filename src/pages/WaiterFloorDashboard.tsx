@@ -334,6 +334,7 @@ export const WaiterFloorDashboard: React.FC = () => {
             tables={state.tables}
             sessions={state.sessions}
             orders={state.orders}
+            activeWaiter={activeWaiter}
             onSelectTable={handleInspectTable}
             onConfirmOrderByWaiter={(orderId) => {
               store.confirmOrderByWaiter(orderId, activeWaiter);
@@ -593,10 +594,10 @@ export const WaiterFloorDashboard: React.FC = () => {
                                   </button>
                                 )}
 
-                                {order.status === 'sent_to_kitchen' && (
+                                {order.status === 'in_kitchen' && (
                                   <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-amber-900">
                                     <ChefHat className="w-4 h-4" />
-                                    Sent to Kitchen • Waiting for Counter
+                                    Cooking in Kitchen
                                   </span>
                                 )}
 
@@ -613,9 +614,8 @@ export const WaiterFloorDashboard: React.FC = () => {
                                   </button>
                                 )}
 
-                                {(order.status === 'preparing' ||
-                                  order.status === 'ready_to_serve' ||
-                                  order.status === 'sent_to_kitchen') && (
+                                {(order.status === 'in_kitchen' ||
+                                  order.status === 'ready_to_serve') && (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -636,7 +636,7 @@ export const WaiterFloorDashboard: React.FC = () => {
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-extrabold text-stone-900 hover:bg-stone-100"
                                   >
                                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                                    Mark All Served
+                                    Mark Order Served
                                   </button>
                                 )}
 
@@ -674,19 +674,17 @@ export const WaiterFloorDashboard: React.FC = () => {
                                             ) : (
                                               <>
                                                 {item.itemStatus === 'ready' ? (
-                                                  <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-extrabold text-white">
+                                                  <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-extrabold text-white animate-pulse">
                                                     READY TO SERVE
                                                   </span>
                                                 ) : (
                                                   <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
-                                                    COOKING
+                                                    COOKING IN KITCHEN
                                                   </span>
                                                 )}
-                                                {(order.status === 'preparing' ||
+                                                {(order.status === 'in_kitchen' ||
                                                   order.status ===
-                                                    'ready_to_serve' ||
-                                                  order.status ===
-                                                    'sent_to_kitchen') && (
+                                                    'ready_to_serve') && (
                                                   <button
                                                     type="button"
                                                     onClick={() =>
@@ -804,16 +802,17 @@ export const WaiterFloorDashboard: React.FC = () => {
                         {o.status.replace(/_/g, ' ')}
                       </span>
                     </div>
-                    {o.status === 'awaiting_otp' && o.orderOtp && (
-                      <div className="flex items-center justify-between rounded-xl bg-stone-900 px-3 py-2 text-white">
-                        <span className="text-[11px] font-bold text-amber-300">
-                          Table OTP
-                        </span>
-                        <span className="text-lg font-mono font-black tracking-widest">
-                          {o.orderOtp}
-                        </span>
-                      </div>
-                    )}
+                    {o.status === 'awaiting_otp' &&
+                      (o.waiterOtps?.[activeWaiter.id] || o.orderOtp) && (
+                        <div className="flex items-center justify-between rounded-xl bg-stone-900 px-3 py-2 text-white">
+                          <span className="text-[11px] font-bold text-amber-300">
+                            Your OTP ({activeWaiter.name})
+                          </span>
+                          <span className="text-lg font-mono font-black tracking-widest">
+                            {o.waiterOtps?.[activeWaiter.id] ?? o.orderOtp}
+                          </span>
+                        </div>
+                      )}
                     <ul className="text-xs text-stone-700 space-y-1">
                       {o.items.map((i) => (
                         <li key={i.id}>

@@ -89,31 +89,41 @@ class RestaurantStoreEngine {
       const parsed = JSON.parse(raw) as RestaurantState;
       const normalizeStatus = (s: string): Order['status'] => {
         if (s === 'confirmed') return 'otp_verified';
+        if (s === 'sent_to_kitchen' || s === 'preparing') return 'in_kitchen';
         if (s === 'ready') return 'ready_to_serve';
         if (s === 'pending') return 'awaiting_otp';
         return s as Order['status'];
       };
 
       const normalizedOrders: Order[] = Array.isArray(parsed.orders)
-        ? parsed.orders.map((o) => ({
-            ...o,
-            status: normalizeStatus(o.status),
-            items: Array.isArray(o.items)
-              ? o.items.map((item, idx) => ({
-                  ...item,
-                  id:
-                    item.id ||
-                    `oi-mig-${o.id}-${idx}-${Math.random()
-                      .toString(36)
-                      .slice(2, 5)}`,
-                  kitchenCounter: item.kitchenCounter ?? 'main_kitchen',
-                  itemStatus:
-                    item.itemStatus === 'ready' || item.itemStatus === 'served'
-                      ? item.itemStatus
-                      : 'cooking',
-                }))
-              : [],
-          }))
+        ? parsed.orders.map((o) => {
+            const normStatus = normalizeStatus(o.status);
+            return {
+              ...o,
+              status: normStatus,
+              items: Array.isArray(o.items)
+                ? o.items.map((item, idx) => ({
+                    ...item,
+                    id:
+                      item.id ||
+                      `oi-mig-${o.id}-${idx}-${Math.random()
+                        .toString(36)
+                        .slice(2, 5)}`,
+                    kitchenCounter: item.kitchenCounter ?? 'main_kitchen',
+                    itemStatus:
+                      item.itemStatus === 'ready' ||
+                      item.itemStatus === 'served' ||
+                      item.itemStatus === 'queued' ||
+                      item.itemStatus === 'cooking'
+                        ? item.itemStatus
+                        : normStatus === 'otp_verified' ||
+                          normStatus === 'awaiting_otp'
+                        ? 'queued'
+                        : 'cooking',
+                  }))
+                : [],
+            };
+          })
         : [];
 
       return {
@@ -318,15 +328,28 @@ class RestaurantStoreEngine {
     }, 10);
 
     const now = Date.now();
-    const dynamicOtp = generateOtp();
+    const usedOtps = new Set<string>();
+    const waiterOtps: Record<string, string> = {};
+    this.state.waiters
+      .filter((w) => w.active)
+      .forEach((w) => {
+        let code = generateOtp();
+        while (usedOtps.has(code)) {
+          code = generateOtp();
+        }
+        usedOtps.add(code);
+        waiterOtps[w.id] = code;
+      });
+    const fallbackOtp = generateOtp();
 
     const newOrder: Order = {
       id: `ORD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
       tableId: table.id,
       tableName: table.name,
-      items: items.map((i) => ({ ...i, itemStatus: 'cooking' })),
+      items: items.map((i) => ({ ...i, itemStatus: 'queued' })),
       status: 'awaiting_otp',
-      orderOtp: dynamicOtp,
+      orderOtp: Object.values(waiterOtps)[0] ?? fallbackOtp,
+      waiterOtps,
       subtotal,
       taxAmount,
       cgstAmount,
@@ -369,7 +392,7 @@ class RestaurantStoreEngine {
   confirmOrderWithOtp(
     orderId: string,
     enteredOtp: string,
-    waiter?: WaiterProfile
+    explicitWaiter?: WaiterProfile
   ): { ok: boolean; error?: string } {
     const order = this.state.orders.find((o) => o.id === orderId);
     if (!order) {
@@ -378,20 +401,35 @@ class RestaurantStoreEngine {
     if (order.status !== 'awaiting_otp') {
       return { ok: false, error: 'This order is already confirmed.' };
     }
-    if (!order.orderOtp || enteredOtp.trim() !== order.orderOtp) {
+
+    const code = enteredOtp.trim();
+    const matchedEntry = Object.entries(order.waiterOtps ?? {}).find(
+      ([, otp]) => otp === code
+    );
+    const matchedWaiter = matchedEntry
+      ? this.state.waiters.find((w) => w.id === matchedEntry[0])
+      : undefined;
+
+    const isValid =
+      Boolean(matchedEntry) ||
+      (Boolean(order.orderOtp) && code === order.orderOtp);
+
+    if (!isValid) {
       return {
         ok: false,
-        error:
-          'Incorrect 4-digit OTP. Ask your server at the table for the 4-digit code.',
+        error: 'Invalid OTP. Please ask your server for the 4-digit code.',
       };
     }
 
     const now = Date.now();
     const existingTable = this.state.tables.find((t) => t.id === order.tableId);
+    const resolvedWaiter = explicitWaiter ?? matchedWaiter;
     const waiterId =
-      waiter?.id ?? order.waiterId ?? existingTable?.assignedWaiterId;
+      resolvedWaiter?.id ?? order.waiterId ?? existingTable?.assignedWaiterId;
     const waiterName =
-      waiter?.name ?? order.waiterName ?? existingTable?.assignedWaiterName;
+      resolvedWaiter?.name ??
+      order.waiterName ??
+      existingTable?.assignedWaiterName;
 
     this.commit((prev) => ({
       ...prev,
@@ -427,6 +465,7 @@ class RestaurantStoreEngine {
               ...o,
               status: 'otp_verified',
               orderOtp: undefined,
+              waiterOtps: undefined,
               verifiedAt: now,
               updatedAt: now,
               waiterId,
@@ -448,7 +487,8 @@ class RestaurantStoreEngine {
     if (order.status !== 'awaiting_otp') {
       return { ok: false, error: 'Order is already confirmed.' };
     }
-    return this.confirmOrderWithOtp(orderId, order.orderOtp ?? '', waiter);
+    const waiterCode = order.waiterOtps?.[waiter.id] ?? order.orderOtp ?? '';
+    return this.confirmOrderWithOtp(orderId, waiterCode, waiter);
   }
 
   placeCaptainOrder(
@@ -487,7 +527,7 @@ class RestaurantStoreEngine {
       id: `ORD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
       tableId: table.id,
       tableName: table.name,
-      items: items.map((i) => ({ ...i, itemStatus: 'cooking' })),
+      items: items.map((i) => ({ ...i, itemStatus: 'queued' })),
       status: 'otp_verified',
       subtotal,
       taxAmount,
@@ -553,6 +593,7 @@ class RestaurantStoreEngine {
               ...o,
               status: 'otp_verified',
               orderOtp: undefined,
+              waiterOtps: undefined,
               verifiedAt: now,
               updatedAt: now,
               waiterId: captain.id,
@@ -571,26 +612,17 @@ class RestaurantStoreEngine {
         o.id === orderId && o.status === 'otp_verified'
           ? {
               ...o,
-              status: 'sent_to_kitchen',
+              status: 'in_kitchen',
               sentToKitchenAt: now,
-              updatedAt: now,
-            }
-          : o
-      ),
-    }));
-  }
-
-  startPreparingOrder(orderId: string) {
-    const now = Date.now();
-    this.commit((prev) => ({
-      ...prev,
-      orders: prev.orders.map((o) =>
-        o.id === orderId && o.status === 'sent_to_kitchen'
-          ? {
-              ...o,
-              status: 'preparing',
               orderedAtKitchenAt: now,
               updatedAt: now,
+              items: o.items.map((item) => ({
+                ...item,
+                itemStatus:
+                  item.itemStatus === 'ready' || item.itemStatus === 'served'
+                    ? item.itemStatus
+                    : 'cooking',
+              })),
             }
           : o
       ),
@@ -617,9 +649,7 @@ class RestaurantStoreEngine {
           ? 'served'
           : anyReady
           ? 'ready_to_serve'
-          : o.status === 'ready_to_serve'
-          ? 'preparing'
-          : o.status;
+          : 'in_kitchen';
         return {
           ...o,
           items: nextItems,
@@ -645,7 +675,7 @@ class RestaurantStoreEngine {
         return {
           ...o,
           items: nextItems,
-          status: allServed ? 'served' : 'preparing',
+          status: allServed ? 'served' : 'in_kitchen',
           servedAt: allServed ? now : o.servedAt,
           updatedAt: now,
         };
@@ -848,7 +878,7 @@ class RestaurantStoreEngine {
         o.id === orderId
           ? {
               ...o,
-              status: 'preparing',
+              status: 'in_kitchen',
               orderedAtKitchenAt: now,
               updatedAt: now,
               waiterId: o.waiterId ?? waiter.id,
@@ -920,7 +950,7 @@ class RestaurantStoreEngine {
     if (unservedCount > 0) {
       return {
         ok: false,
-        error: `Still ${unservedCount} item(s) not served yet — wait for kitchen to finish all items before sending bill.`,
+        error: `Still ${unservedCount} item(s) not served yet — wait for kitchen to finish and serve all items first.`,
       };
     }
 
@@ -1141,8 +1171,8 @@ export function useRestaurantStore() {
   );
 
   const confirmOrderWithOtp = useCallback(
-    (orderId: string, otp: string, waiter?: WaiterProfile) =>
-      restaurantStore.confirmOrderWithOtp(orderId, otp, waiter),
+    (orderId: string, otp: string) =>
+      restaurantStore.confirmOrderWithOtp(orderId, otp),
     []
   );
 

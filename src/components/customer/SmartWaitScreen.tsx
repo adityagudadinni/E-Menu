@@ -56,9 +56,8 @@ function getStepIndex(status: Order['status']): number {
     case 'awaiting_otp':
       return 0;
     case 'otp_verified':
-    case 'sent_to_kitchen':
       return 1;
-    case 'preparing':
+    case 'in_kitchen':
     case 'ready_to_serve':
       return 2;
     case 'served':

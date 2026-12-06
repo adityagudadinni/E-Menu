@@ -18,8 +18,7 @@ interface ExecutiveDashboardViewProps {
 const ACTIVE_STATUSES: OrderStatus[] = [
   'awaiting_otp',
   'otp_verified',
-  'sent_to_kitchen',
-  'preparing',
+  'in_kitchen',
   'ready_to_serve',
   'served',
   'bill_requested',
@@ -29,8 +28,7 @@ const ACTIVE_STATUSES: OrderStatus[] = [
 
 const CONFIRMED_OR_LATER: OrderStatus[] = [
   'otp_verified',
-  'sent_to_kitchen',
-  'preparing',
+  'in_kitchen',
   'ready_to_serve',
   'served',
   'bill_requested',

@@ -8,11 +8,7 @@ import {
   type OrderStatus,
 } from '../lib/types';
 
-const KITCHEN_STATUSES: OrderStatus[] = [
-  'sent_to_kitchen',
-  'preparing',
-  'ready_to_serve',
-];
+const KITCHEN_STATUSES: OrderStatus[] = ['in_kitchen', 'ready_to_serve'];
 
 const COUNTER_TABS: Array<{ id: 'all' | KitchenCounter; label: string }> = [
   { id: 'all', label: 'All Counters' },
@@ -144,15 +140,6 @@ export const KitchenCounterBoard: React.FC = () => {
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        {order.status === 'sent_to_kitchen' && (
-                          <button
-                            type="button"
-                            onClick={() => store.startPreparingOrder(order.id)}
-                            className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-stone-950 hover:bg-amber-300"
-                          >
-                            Start Preparing
-                          </button>
-                        )}
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-1 text-[11px] font-bold text-amber-300">
                           <Clock className="w-3 h-3" />
                           {elapsedMins}m
@@ -210,7 +197,7 @@ export const KitchenCounterBoard: React.FC = () => {
                                   <CheckCircle2 className="w-3.5 h-3.5" />
                                   {isReady
                                     ? 'Ready to Serve'
-                                    : 'Mark Done (Ready to Serve)'}
+                                    : 'Mark Done'}
                                 </button>
                               )}
                             </div>
@@ -220,7 +207,10 @@ export const KitchenCounterBoard: React.FC = () => {
                     </div>
                   </div>
 
-                  {matchingItems.some((i) => i.itemStatus === 'cooking') && (
+                  {matchingItems.some(
+                    (i) =>
+                      i.itemStatus === 'cooking' || i.itemStatus === 'queued'
+                  ) && (
                     <button
                       type="button"
                       onClick={() =>
@@ -231,7 +221,7 @@ export const KitchenCounterBoard: React.FC = () => {
                       }
                       className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-extrabold text-stone-950 hover:bg-emerald-400 transition"
                     >
-                      Mark All Items Done
+                      All Items Done
                     </button>
                   )}
                 </div>

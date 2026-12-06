@@ -1,27 +1,21 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { LockKeyhole, ShieldAlert, X } from 'lucide-react';
-import type { WaiterProfile } from '../../lib/types';
 
 interface TableOrderVerificationModalProps {
   tableName: string;
   orderId: string;
-  waiters: WaiterProfile[];
   onClose: () => void;
   onConfirmOtp: (
     orderId: string,
-    otp: string,
-    waiter?: WaiterProfile
+    otp: string
   ) => { ok: boolean; error?: string };
 }
 
 export const TableOrderVerificationModal: React.FC<
   TableOrderVerificationModalProps
-> = ({ tableName, orderId, waiters, onClose, onConfirmOtp }) => {
+> = ({ tableName, orderId, onClose, onConfirmOtp }) => {
   const [otp, setOtp] = useState('');
-  const [selectedWaiterId, setSelectedWaiterId] = useState<string>(
-    waiters[0]?.id ?? ''
-  );
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -30,8 +24,7 @@ export const TableOrderVerificationModal: React.FC<
       setError('Please enter the 4-digit OTP shared by your server.');
       return;
     }
-    const chosenWaiter = waiters.find((w) => w.id === selectedWaiterId);
-    const res = onConfirmOtp(orderId, otp.trim(), chosenWaiter);
+    const res = onConfirmOtp(orderId, otp.trim());
     if (!res.ok) {
       setError(res.error ?? 'Invalid OTP');
     } else {
@@ -68,7 +61,7 @@ export const TableOrderVerificationModal: React.FC<
           your table — or tilt your NoWave lamp for service.
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <input
             type="text"
             inputMode="numeric"
@@ -82,30 +75,6 @@ export const TableOrderVerificationModal: React.FC<
             autoFocus
             className="w-full rounded-2xl border-2 border-stone-200 bg-stone-50 py-3.5 text-center text-2xl font-bold tracking-[0.6em] text-stone-900 focus:border-stone-900 focus:bg-white focus:outline-none"
           />
-
-          {waiters.length > 0 && (
-            <div>
-              <label className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                Server who shared the OTP
-              </label>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {waiters.map((w) => (
-                  <button
-                    key={w.id}
-                    type="button"
-                    onClick={() => setSelectedWaiterId(w.id)}
-                    className={`rounded-xl px-2.5 py-1 text-xs font-bold border transition ${
-                      selectedWaiterId === w.id
-                        ? 'border-stone-900 bg-stone-900 text-amber-300'
-                        : 'border-stone-200 bg-stone-50 text-stone-700'
-                    }`}
-                  >
-                    {w.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           {error && (
             <div className="flex items-start gap-2 rounded-xl bg-rose-50 p-3 text-xs font-medium text-rose-700 border border-rose-200">

@@ -13,12 +13,14 @@ import type {
   TableConfig,
   TableSession,
   TableState,
+  WaiterProfile,
 } from '../../lib/types';
 
 interface StaffFloorMapProps {
   tables: TableConfig[];
   sessions: Record<string, TableSession>;
   orders: Order[];
+  activeWaiter: WaiterProfile;
   onSelectTable: (table: TableConfig) => void;
   onConfirmOrderByWaiter: (orderId: string) => void;
   onVerifyOtpInputByWaiter: (
@@ -76,6 +78,7 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
   tables,
   sessions,
   orders,
+  activeWaiter,
   onSelectTable,
   onConfirmOrderByWaiter,
   onVerifyOtpInputByWaiter,
@@ -127,18 +130,18 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
                     </span>
                   </div>
 
-                  {/* Always-Visible 4-Digit OTP for Any Free Waiter */}
+                  {/* Waiter-Specific 4-Digit OTP */}
                   <div className="rounded-2xl bg-stone-950 p-3.5 text-white flex items-center justify-between">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 block">
-                        Table OTP (Share at Table)
+                        Your OTP ({activeWaiter.name})
                       </span>
                       <span className="text-[11px] text-stone-300">
-                        Walk to {order.tableName} & confirm
+                        Share at {order.tableName} to claim table
                       </span>
                     </div>
                     <span className="text-2xl font-mono font-black tracking-[0.25em] text-white">
-                      {order.orderOtp}
+                      {order.waiterOtps?.[activeWaiter.id] ?? order.orderOtp}
                     </span>
                   </div>
 
@@ -196,7 +199,7 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-stone-900 py-2.5 px-3 text-xs font-extrabold text-amber-300 shadow-sm hover:bg-stone-800 transition"
                     >
                       <ShieldCheck className="w-4 h-4" />
-                      Confirm OTP & Claim Table
+                      Confirm OTP at Table
                     </button>
                   </div>
                 </div>

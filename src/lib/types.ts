@@ -1,8 +1,7 @@
 export type OrderStatus =
   | 'awaiting_otp'
   | 'otp_verified'
-  | 'sent_to_kitchen'
-  | 'preparing'
+  | 'in_kitchen'
   | 'ready_to_serve'
   | 'served'
   | 'bill_requested'
@@ -107,7 +106,7 @@ export interface OrderItem {
   isVeg: boolean;
   categoryName?: string;
   kitchenCounter: KitchenCounter;
-  itemStatus?: 'cooking' | 'ready' | 'served';
+  itemStatus?: 'queued' | 'cooking' | 'ready' | 'served';
 }
 
 export interface Order {
@@ -137,6 +136,7 @@ export interface Order {
   waiterId?: string;
   waiterName?: string;
   orderOtp?: string;
+  waiterOtps?: Record<string, string>;
   paymentMethod?: PaymentMethod;
   splitCount?: number;
   rating?: number;

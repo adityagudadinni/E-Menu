@@ -137,12 +137,8 @@ export const CustomerMenu: React.FC = () => {
     }
   };
 
-  const handleConfirmOtp = (
-    orderId: string,
-    otp: string,
-    waiter?: import('../lib/types').WaiterProfile
-  ) => {
-    const res = confirmOrderWithOtp(orderId, otp, waiter);
+  const handleConfirmOtp = (orderId: string, otp: string) => {
+    const res = confirmOrderWithOtp(orderId, otp);
     if (res.ok) {
       setPendingOtpOrderId(null);
       setViewMode('tracker');
@@ -489,7 +485,6 @@ export const CustomerMenu: React.FC = () => {
         <TableOrderVerificationModal
           tableName={tableName}
           orderId={pendingOtpOrder.id}
-          waiters={state.waiters}
           onClose={() => setPendingOtpOrderId(null)}
           onConfirmOtp={handleConfirmOtp}
         />
