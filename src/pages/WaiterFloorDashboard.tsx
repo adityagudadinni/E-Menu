@@ -8,6 +8,8 @@ import {
   KeyRound,
   LayoutGrid,
   LogOut,
+  Plus,
+  Trash2,
   UtensilsCrossed,
   Volume2,
   VolumeX,
@@ -18,9 +20,11 @@ import type {
   OrderItem,
   TableConfig,
   TableSession,
+  VoidReason,
   WaiterProfile,
 } from '../lib/types';
 import { StaffFloorMap } from '../components/waiter/StaffFloorMap';
+import { CaptainOrderModal } from '../components/waiter/CaptainOrderModal';
 
 const WAITER_SESSION_KEY = 'nowave_active_waiter_id';
 
@@ -56,6 +60,12 @@ export const WaiterFloorDashboard: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'floor' | 'my_tables'>('floor');
   const [muted, setMuted] = useState(false);
+  const [captainModalOpen, setCaptainModalOpen] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<{
+    orderId: string;
+    itemId: string;
+    itemName: string;
+  } | null>(null);
   const [transferTarget, setTransferTarget] = useState<Record<string, string>>(
     {}
   );
@@ -218,36 +228,57 @@ export const WaiterFloorDashboard: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="mx-auto flex max-w-5xl gap-2 px-4 pb-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab('floor')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              activeTab === 'floor'
-                ? 'bg-amber-400 text-stone-950'
-                : 'bg-stone-900 text-stone-300 hover:bg-stone-800'
-            }`}
-          >
-            <LayoutGrid className="w-4 h-4" />
-            Floor Map & Alerts
-            {totalAlerts > 0 && (
-              <span className="ml-1 rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] text-white">
-                {totalAlerts}
-              </span>
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 pb-3">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('floor')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                activeTab === 'floor'
+                  ? 'bg-amber-400 text-stone-950'
+                  : 'bg-stone-900 text-stone-300 hover:bg-stone-800'
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4" />
+              Floor Map & Alerts
+              {totalAlerts > 0 && (
+                <span className="ml-1 rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] text-white">
+                  {totalAlerts}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('my_tables')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                activeTab === 'my_tables'
+                  ? 'bg-amber-400 text-stone-950'
+                  : 'bg-stone-900 text-stone-300 hover:bg-stone-800'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4" />
+              My Tables / Order Pad ({myTables.length})
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {state.settings.kitchenDispatchMode === 'auto_counter' && (
+              <Link
+                to="/kitchen"
+                className="rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-bold text-stone-200 hover:bg-stone-800"
+              >
+                Kitchen Board
+              </Link>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('my_tables')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              activeTab === 'my_tables'
-                ? 'bg-amber-400 text-stone-950'
-                : 'bg-stone-900 text-stone-300 hover:bg-stone-800'
-            }`}
-          >
-            <ClipboardList className="w-4 h-4" />
-            My Tables / Order Pad ({myTables.length})
-          </button>
+            <button
+              type="button"
+              onClick={() => setCaptainModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-stone-950 shadow-sm hover:bg-emerald-400"
+            >
+              <Plus className="w-4 h-4" />
+              Take Table Order (Captain Pad)
+            </button>
+          </div>
         </div>
       </header>
 
@@ -263,6 +294,9 @@ export const WaiterFloorDashboard: React.FC = () => {
               store.approachOrder(orderId, activeWaiter)
             }
             onReleaseOrder={(orderId) => store.releaseApproachingOrder(orderId)}
+            onApproveRepeatOrder={(orderId) =>
+              store.approveRepeatOrder(orderId, activeWaiter)
+            }
           />
         ) : myTables.length === 0 ? (
           <div className="rounded-3xl bg-white p-12 text-center border border-stone-200">
@@ -457,15 +491,38 @@ export const WaiterFloorDashboard: React.FC = () => {
                                           <p className="text-base sm:text-lg font-black text-stone-950">
                                             {item.quantity}x {item.name}
                                           </p>
-                                          <span
-                                            className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
-                                              item.isVeg
-                                                ? 'bg-emerald-100 text-emerald-900'
-                                                : 'bg-rose-100 text-rose-900'
-                                            }`}
-                                          >
-                                            {item.isVeg ? 'VEG' : 'NON-VEG'}
-                                          </span>
+                                          <div className="flex items-center gap-1.5 shrink-0">
+                                            {item.itemStatus === 'ready' && (
+                                              <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-extrabold text-white">
+                                                READY FOR RUNNER
+                                              </span>
+                                            )}
+                                            <span
+                                              className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
+                                                item.isVeg
+                                                  ? 'bg-emerald-100 text-emerald-900'
+                                                  : 'bg-rose-100 text-rose-900'
+                                              }`}
+                                            >
+                                              {item.isVeg ? 'VEG' : 'NON-VEG'}
+                                            </span>
+                                            {order.status !== 'paid' && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setVoidTarget({
+                                                    orderId: order.id,
+                                                    itemId: item.id,
+                                                    itemName: item.name,
+                                                  })
+                                                }
+                                                title="Void / Cancel Item"
+                                                className="rounded-md p-1 text-stone-400 hover:bg-rose-50 hover:text-rose-600"
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
+                                          </div>
                                         </div>
                                         <p className="mt-1 text-xs sm:text-sm font-bold text-stone-700">
                                           Portion: {item.portion} • Spice:{' '}
@@ -497,6 +554,68 @@ export const WaiterFloorDashboard: React.FC = () => {
           </div>
         )}
       </main>
+
+      {captainModalOpen && (
+        <CaptainOrderModal
+          tables={state.tables}
+          menuItems={state.menuItems}
+          currencySymbol={state.settings.currencySymbol}
+          captain={activeWaiter}
+          onClose={() => setCaptainModalOpen(false)}
+          onSubmitOrder={(tId, items) => {
+            store.placeCaptainOrder(tId, items, activeWaiter);
+            setActiveTab('my_tables');
+          }}
+        />
+      )}
+
+      {voidTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl space-y-4">
+            <div>
+              <h3 className="text-base font-bold text-stone-900">
+                Void Item: {voidTarget.itemName}
+              </h3>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Select a reason for the loss-prevention audit log.
+              </p>
+            </div>
+            <div className="space-y-2">
+              {(
+                [
+                  'Customer Changed Mind',
+                  'Out of Stock',
+                  'Wrong Entry',
+                ] as VoidReason[]
+              ).map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => {
+                    store.voidOrderItem(
+                      voidTarget.orderId,
+                      voidTarget.itemId,
+                      reason,
+                      activeWaiter.name
+                    );
+                    setVoidTarget(null);
+                  }}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-left text-xs font-bold text-stone-800 hover:border-rose-400 hover:bg-rose-50"
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setVoidTarget(null)}
+              className="w-full rounded-xl border border-stone-200 py-2 text-xs font-bold text-stone-600"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

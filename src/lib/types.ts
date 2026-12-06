@@ -19,6 +19,39 @@ export type DietaryTag =
 export type PortionSize = 'Half' | 'Full';
 export type SpiceLevel = 'Mild' | 'Medium' | 'Spicy';
 
+export type KitchenCounter =
+  | 'tandoor_grill'
+  | 'main_kitchen'
+  | 'chinese'
+  | 'beverages_desserts';
+
+export const KITCHEN_COUNTER_LABELS: Record<KitchenCounter, string> = {
+  tandoor_grill: 'Tandoor & Grill',
+  main_kitchen: 'Main Kitchen / Biryani',
+  chinese: 'Chinese',
+  beverages_desserts: 'Beverages & Desserts',
+};
+
+export type KitchenDispatchMode = 'auto_counter' | 'waiter_walkup';
+
+export type VoidReason =
+  | 'Customer Changed Mind'
+  | 'Out of Stock'
+  | 'Wrong Entry';
+
+export interface VoidLogEntry {
+  id: string;
+  orderId: string;
+  tableId: string;
+  tableName: string;
+  itemName: string;
+  quantity: number;
+  amount: number;
+  reason: VoidReason;
+  actorName: string;
+  createdAt: number;
+}
+
 export interface AddonOption {
   id: string;
   name: string;
@@ -44,6 +77,7 @@ export interface MenuItem {
   tags: DietaryTag[];
   inStock: boolean;
   prepTimeMins: number;
+  kitchenCounter: KitchenCounter;
   supportsHalfPortion?: boolean;
   supportsSpiceLevel?: boolean;
   addons?: AddonOption[];
@@ -61,6 +95,8 @@ export interface OrderItem {
   specialNotes?: string;
   isVeg: boolean;
   categoryName?: string;
+  kitchenCounter: KitchenCounter;
+  itemStatus?: 'preparing' | 'ready';
 }
 
 export interface Order {
@@ -71,6 +107,8 @@ export interface Order {
   status: OrderStatus;
   subtotal: number;
   taxAmount: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
   tipAmount: number;
   totalAmount: number;
   createdAt: number;
@@ -79,6 +117,8 @@ export interface Order {
   orderedAtKitchenAt?: number;
   servedAt?: number;
   paidAt?: number;
+  settledByCashier?: boolean;
+  settledAt?: number;
   waiterId?: string;
   waiterName?: string;
   orderOtp?: string;
@@ -91,10 +131,7 @@ export interface Order {
   estimatedPrepMins: number;
 }
 
-export type TableState =
-  | 'available'
-  | 'needs_otp'
-  | 'active';
+export type TableState = 'available' | 'needs_otp' | 'active';
 
 export interface TableConfig {
   id: string;
@@ -135,6 +172,9 @@ export interface CafeSettings {
   wifiSsid: string;
   wifiPassword: string;
   gstPercent: number;
+  cgstPercent: number;
+  sgstPercent: number;
+  kitchenDispatchMode: KitchenDispatchMode;
   currencySymbol: string;
 }
 
@@ -145,6 +185,7 @@ export interface RestaurantState {
   tables: TableConfig[];
   sessions: Record<string, TableSession>;
   orders: Order[];
+  voidLogs: VoidLogEntry[];
   waiters: WaiterProfile[];
   lastUpdated: number;
 }

@@ -42,6 +42,9 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
     wifiSsid: 'NoWave_Guest_5G',
     wifiPassword: 'TiltForCoffee2026',
     gstPercent: 5,
+    cgstPercent: 2.5,
+    sgstPercent: 2.5,
+    kitchenDispatchMode: 'auto_counter',
     currencySymbol: '₹',
   },
   categories: [
@@ -64,6 +67,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Veg', 'Bestseller', 'Chef Special'],
       inStock: true,
       prepTimeMins: 14,
+      kitchenCounter: 'tandoor_grill',
       supportsHalfPortion: true,
       supportsSpiceLevel: true,
       addons: [
@@ -83,6 +87,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Veg', 'Spicy', 'Jain'],
       inStock: true,
       prepTimeMins: 12,
+      kitchenCounter: 'chinese',
       supportsHalfPortion: true,
       supportsSpiceLevel: true,
       addons: [
@@ -101,6 +106,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Non-Veg', 'Spicy', 'Bestseller'],
       inStock: true,
       prepTimeMins: 16,
+      kitchenCounter: 'tandoor_grill',
       supportsHalfPortion: true,
       supportsSpiceLevel: true,
       addons: [
@@ -119,6 +125,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Veg', 'Chef Special', 'Bestseller'],
       inStock: true,
       prepTimeMins: 20,
+      kitchenCounter: 'main_kitchen',
       supportsHalfPortion: false,
       supportsSpiceLevel: true,
       addons: [
@@ -137,6 +144,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Non-Veg', 'Chef Special'],
       inStock: true,
       prepTimeMins: 22,
+      kitchenCounter: 'main_kitchen',
       supportsHalfPortion: false,
       supportsSpiceLevel: true,
       addons: [
@@ -154,6 +162,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Veg', 'Jain'],
       inStock: true,
       prepTimeMins: 15,
+      kitchenCounter: 'main_kitchen',
       supportsHalfPortion: false,
       supportsSpiceLevel: false,
       addons: [
@@ -171,6 +180,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Veg', 'Bestseller'],
       inStock: true,
       prepTimeMins: 5,
+      kitchenCounter: 'beverages_desserts',
       supportsHalfPortion: false,
       supportsSpiceLevel: false,
       addons: [
@@ -189,6 +199,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Veg', 'Jain'],
       inStock: true,
       prepTimeMins: 6,
+      kitchenCounter: 'beverages_desserts',
       supportsHalfPortion: false,
       supportsSpiceLevel: false,
       addons: [],
@@ -204,6 +215,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
       tags: ['Veg', 'Bestseller', 'Chef Special'],
       inStock: true,
       prepTimeMins: 7,
+      kitchenCounter: 'beverages_desserts',
       supportsHalfPortion: false,
       supportsSpiceLevel: false,
       addons: [
@@ -221,6 +233,7 @@ export const INITIAL_RESTAURANT_STATE: RestaurantState = {
   ],
   sessions: {},
   orders: [],
+  voidLogs: [],
   waiters: DEFAULT_WAITERS,
   lastUpdated: Date.now(),
 };

@@ -24,6 +24,7 @@ interface StaffFloorMapProps {
   onSelectTable: (table: TableConfig) => void;
   onApproachOrder: (orderId: string) => void;
   onReleaseOrder: (orderId: string) => void;
+  onApproveRepeatOrder: (orderId: string) => void;
 }
 
 export function getTableVisualState(
@@ -80,6 +81,7 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
   onSelectTable,
   onApproachOrder,
   onReleaseOrder,
+  onApproveRepeatOrder,
 }) => {
   const awaitingOrders = orders.filter((o) => o.status === 'awaiting_otp');
 
@@ -102,6 +104,9 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
               const isMine = order.verifyingWaiterId === activeWaiter.id;
               const isTakenByOther = Boolean(
                 order.verifyingWaiterId && !isMine
+              );
+              const isRepeatVerifiedTable = Boolean(
+                sessions[order.tableId]?.otpVerified
               );
               const itemSummary = order.items
                 .map((i) => `${i.quantity}x ${i.name}`)
@@ -127,13 +132,24 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
                   </div>
 
                   {!order.verifyingWaiterId && (
-                    <button
-                      type="button"
-                      onClick={() => onApproachOrder(order.id)}
-                      className="w-full rounded-xl bg-stone-900 py-2.5 px-3 text-xs font-extrabold text-amber-300 shadow-sm hover:bg-stone-800 transition"
-                    >
-                      Approach Table & View OTP
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      {isRepeatVerifiedTable && (
+                        <button
+                          type="button"
+                          onClick={() => onApproveRepeatOrder(order.id)}
+                          className="flex-1 rounded-xl bg-emerald-600 py-2.5 px-3 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 transition"
+                        >
+                          1-Tap Approve Repeat Order
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onApproachOrder(order.id)}
+                        className="flex-1 rounded-xl bg-stone-900 py-2.5 px-3 text-xs font-extrabold text-amber-300 shadow-sm hover:bg-stone-800 transition"
+                      >
+                        Approach Table & View OTP
+                      </button>
+                    </div>
                   )}
 
                   {isMine && (

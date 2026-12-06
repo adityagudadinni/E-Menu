@@ -26,6 +26,12 @@ const AdminQRPage = lazy(() =>
   }))
 );
 
+const KitchenCounterBoard = lazy(() =>
+  import('./pages/KitchenCounterBoard').then((m) => ({
+    default: m.KitchenCounterBoard,
+  }))
+);
+
 const RouteFallback: React.FC = () => (
   <div className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-500 text-sm font-medium">
     Loading NoWave...
@@ -41,6 +47,7 @@ export function App() {
           <Route path="/menu" element={<CustomerMenu />} />
           <Route path="/table/:tableId" element={<CustomerMenu />} />
           <Route path="/waiter" element={<WaiterFloorDashboard />} />
+          <Route path="/kitchen" element={<KitchenCounterBoard />} />
           <Route path="/kds" element={<Navigate to="/waiter" replace />} />
           <Route path="/admin/login" element={<AdminLogin />} />
           <Route path="/admin" element={<AdminDashboard />} />

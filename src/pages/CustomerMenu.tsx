@@ -477,7 +477,8 @@ export const CustomerMenu: React.FC = () => {
         <BillSplitPaymentModal
           tableName={tableName}
           orders={tableOrders}
-          gstPercent={state.settings.gstPercent}
+          cgstPercent={state.settings.cgstPercent}
+          sgstPercent={state.settings.sgstPercent}
           currencySymbol={state.settings.currencySymbol}
           onClose={() => setBillModalOpen(false)}
           onPayBill={(method, tip, split, rating, review) =>

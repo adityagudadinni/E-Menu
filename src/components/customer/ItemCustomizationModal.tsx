@@ -56,6 +56,7 @@ export const ItemCustomizationModal: React.FC<ItemCustomizationModalProps> = ({
       specialNotes: specialNotes.trim() || undefined,
       isVeg: item.isVeg,
       categoryName,
+      kitchenCounter: item.kitchenCounter,
     });
     onClose();
   };

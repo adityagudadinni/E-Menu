@@ -1,26 +1,39 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertOctagon,
   BarChart3,
+  CheckCircle2,
   LogOut,
   Plus,
   Printer,
   QrCode,
+  Receipt,
   RotateCcw,
   Settings,
   Trash2,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import {
   isFirebaseConfigured,
   useRestaurantStore,
 } from '../lib/RestaurantStore';
-import type { DietaryTag, MenuItem, WaiterProfile } from '../lib/types';
+import {
+  KITCHEN_COUNTER_LABELS,
+  type DietaryTag,
+  type KitchenCounter,
+  type KitchenDispatchMode,
+  type MenuItem,
+  type Order,
+  type PaymentMethod,
+  type WaiterProfile,
+} from '../lib/types';
 import { ExecutiveDashboardView } from '../components/admin/ExecutiveDashboardView';
 import { QRGenerator } from '../components/admin/QRGenerator';
 import { ADMIN_AUTH_KEY } from './AdminLogin';
 
-export type AdminTab = 'overview' | 'menu' | 'qr' | 'settings';
+export type AdminTab = 'overview' | 'menu' | 'cashier' | 'qr' | 'settings';
 
 interface AdminDashboardProps {
   initialTab?: AdminTab;
@@ -50,6 +63,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newItemCategory, setNewItemCategory] = useState(
     state.categories[0]?.id ?? 'cat-starters'
   );
+  const [newItemCounter, setNewItemCounter] =
+    useState<KitchenCounter>('main_kitchen');
   const [newItemVeg, setNewItemVeg] = useState(true);
   const [newItemImg, setNewItemImg] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -63,6 +78,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Waiter Add State (Name + optional Role/Shift)
   const [waiterName, setWaiterName] = useState('');
   const [waiterRole, setWaiterRole] = useState('Waiter');
+
+  // Cashier Receipt Modal & Payment Mode overrides
+  const [receiptTableId, setReceiptTableId] = useState<string | null>(null);
+  const [cashierPayMode, setCashierPayMode] = useState<
+    Record<string, PaymentMethod>
+  >({});
 
   useEffect(() => {
     const authed = window.sessionStorage.getItem(ADMIN_AUTH_KEY) === 'true';
@@ -97,6 +118,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       tags,
       inStock: true,
       prepTimeMins: 15,
+      kitchenCounter: newItemCounter,
       supportsHalfPortion: false,
       supportsSpiceLevel: true,
       addons: [],
@@ -146,6 +168,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setWaiterRole('Waiter');
   };
 
+  const receiptOrders: Order[] = receiptTableId
+    ? state.orders.filter(
+        (o) => o.tableId === receiptTableId && o.status !== 'cancelled'
+      )
+    : [];
+  const receiptTableName =
+    state.tables.find((t) => t.id === receiptTableId)?.name ?? '';
+
   return (
     <div className="min-h-screen bg-stone-100 pb-16">
       <header className="no-print sticky top-0 z-30 bg-stone-950 text-white border-b border-stone-800">
@@ -159,12 +189,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {state.settings.restaurantName} — Admin
               </h1>
               <p className="text-[11px] text-stone-400">
-                Zero-Hardware Operations • {state.settings.tagline}
+                {state.settings.kitchenDispatchMode === 'auto_counter'
+                  ? 'Multi-Counter Auto Dispatch'
+                  : 'Zero-Hardware Café Mode'}{' '}
+                • {state.settings.tagline}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <Link
+              to="/kitchen"
+              className="rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-stone-800"
+            >
+              Kitchen Board
+            </Link>
             <Link
               to="/waiter"
               className="rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-800"
@@ -186,12 +225,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {[
             { id: 'overview', label: 'Executive Overview', icon: BarChart3 },
             {
+              id: 'cashier',
+              label: 'Cashier & Audit Desk',
+              icon: Receipt,
+            },
+            {
               id: 'menu',
-              label: 'Menu & Rush-Hour Stock',
+              label: 'Menu & Kitchen Counters',
               icon: UtensilsCrossed,
             },
             { id: 'qr', label: 'Table QR Studio', icon: QrCode },
-            { id: 'settings', label: 'Café Settings & Staff', icon: Settings },
+            { id: 'settings', label: 'Outlet Settings & Staff', icon: Settings },
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -212,6 +256,226 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       <main className="mx-auto max-w-6xl px-4 pt-6">
         {tab === 'overview' && <ExecutiveDashboardView state={state} />}
+
+        {tab === 'cashier' && (
+          <div className="space-y-6">
+            {/* Live Billing & Cashier Desk */}
+            <div className="rounded-3xl bg-white p-5 border border-stone-200 shadow-2xs space-y-4">
+              <div>
+                <h2 className="text-base font-extrabold text-stone-900">
+                  Live Billing & Cashier Settlement Desk
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Itemized CGST ({state.settings.cgstPercent}%) + SGST (
+                  {state.settings.sgstPercent}%), captain transfer, settlement,
+                  and GST receipt printing
+                </p>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-stone-500">
+                      <th className="pb-2 font-semibold">Table</th>
+                      <th className="pb-2 font-semibold">Assigned Captain</th>
+                      <th className="pb-2 font-semibold">Transfer</th>
+                      <th className="pb-2 font-semibold">Subtotal</th>
+                      <th className="pb-2 font-semibold">CGST / SGST</th>
+                      <th className="pb-2 font-semibold">Total</th>
+                      <th className="pb-2 font-semibold">Mode</th>
+                      <th className="pb-2 font-semibold text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {state.tables.map((t) => {
+                      const tOrders = state.orders.filter(
+                        (o) => o.tableId === t.id && o.status !== 'cancelled'
+                      );
+                      const subtotal = tOrders.reduce(
+                        (s, o) => s + o.subtotal,
+                        0
+                      );
+                      const cgst = Number(
+                        (
+                          (subtotal * state.settings.cgstPercent) /
+                          100
+                        ).toFixed(2)
+                      );
+                      const sgst = Number(
+                        (
+                          (subtotal * state.settings.sgstPercent) /
+                          100
+                        ).toFixed(2)
+                      );
+                      const grand = subtotal + Math.round(cgst + sgst);
+                      const isSettled =
+                        tOrders.length > 0 &&
+                        tOrders.every((o) => o.settledByCashier);
+                      const selectedMode =
+                        cashierPayMode[t.id] ??
+                        tOrders[0]?.paymentMethod ??
+                        'UPI';
+
+                      return (
+                        <tr key={t.id}>
+                          <td className="py-3 font-bold text-stone-900">
+                            {t.name}
+                          </td>
+                          <td className="py-3 font-semibold text-stone-700">
+                            {t.assignedWaiterName ?? '—'}
+                          </td>
+                          <td className="py-3">
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  store.transferTable(t.id, e.target.value);
+                                }
+                              }}
+                              className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px]"
+                            >
+                              <option value="">Reassign...</option>
+                              {state.waiters.map((w) => (
+                                <option key={w.id} value={w.id}>
+                                  → {w.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-3">
+                            {state.settings.currencySymbol}
+                            {subtotal}
+                          </td>
+                          <td className="py-3 text-stone-600">
+                            {state.settings.currencySymbol}
+                            {cgst} / {state.settings.currencySymbol}
+                            {sgst}
+                          </td>
+                          <td className="py-3 font-extrabold text-stone-900">
+                            {state.settings.currencySymbol}
+                            {grand}
+                          </td>
+                          <td className="py-3">
+                            <select
+                              value={selectedMode}
+                              onChange={(e) =>
+                                setCashierPayMode((p) => ({
+                                  ...p,
+                                  [t.id]: e.target.value as PaymentMethod,
+                                }))
+                              }
+                              className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] font-semibold"
+                            >
+                              <option value="UPI">UPI</option>
+                              <option value="Card">Card</option>
+                              <option value="Cash at Counter">
+                                Cash at Counter
+                              </option>
+                            </select>
+                          </td>
+                          <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
+                            {tOrders.length > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptTableId(t.id)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-stone-700 hover:bg-stone-50"
+                                >
+                                  <Printer className="w-3 h-3" />
+                                  GST Receipt
+                                </button>
+                                {isSettled ? (
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    Settled
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      store.verifyAndSettleBill(
+                                        t.id,
+                                        selectedMode
+                                      )
+                                    }
+                                    className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                                  >
+                                    Verify & Settle
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Voided Items Audit Log */}
+            <div className="rounded-3xl bg-white p-5 border border-stone-200 shadow-2xs space-y-3">
+              <div className="flex items-center gap-2">
+                <AlertOctagon className="w-4 h-4 text-rose-600" />
+                <h3 className="text-sm font-bold text-stone-900">
+                  Voided Items Audit Log ({state.voidLogs.length})
+                </h3>
+              </div>
+
+              {state.voidLogs.length === 0 ? (
+                <p className="text-xs text-stone-500 py-4 text-center">
+                  No voided or cancelled items recorded in this shift.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-stone-500">
+                        <th className="pb-2 font-semibold">Time</th>
+                        <th className="pb-2 font-semibold">Table / Order</th>
+                        <th className="pb-2 font-semibold">Item</th>
+                        <th className="pb-2 font-semibold">Reason</th>
+                        <th className="pb-2 font-semibold">Staff</th>
+                        <th className="pb-2 font-semibold text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {state.voidLogs.map((v) => (
+                        <tr key={v.id}>
+                          <td className="py-2.5 text-stone-500">
+                            {new Date(v.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </td>
+                          <td className="py-2.5 font-semibold text-stone-800">
+                            {v.tableName} (#{v.orderId})
+                          </td>
+                          <td className="py-2.5 font-bold text-stone-900">
+                            {v.quantity}x {v.itemName}
+                          </td>
+                          <td className="py-2.5">
+                            <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold text-rose-800">
+                              {v.reason}
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-stone-700">
+                            {v.actorName}
+                          </td>
+                          <td className="py-2.5 text-right font-bold text-rose-700">
+                            -{state.settings.currencySymbol}
+                            {v.amount}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {tab === 'menu' && (
           <div className="space-y-6">
@@ -261,9 +525,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               className="rounded-3xl bg-white p-5 border border-stone-200 shadow-2xs space-y-3"
             >
               <h3 className="text-sm font-bold text-stone-900">
-                Add New Menu Item
+                Add New Menu Item & Assign Kitchen Counter
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
                 <input
                   type="text"
                   value={newItemName}
@@ -289,6 +553,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </option>
                   ))}
                 </select>
+                <select
+                  value={newItemCounter}
+                  onChange={(e) =>
+                    setNewItemCounter(e.target.value as KitchenCounter)
+                  }
+                  className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs focus:outline-none"
+                >
+                  {Object.entries(KITCHEN_COUNTER_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">
                     <input
@@ -296,7 +573,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       checked={newItemVeg}
                       onChange={(e) => setNewItemVeg(e.target.checked)}
                     />
-                    Pure Veg
+                    Veg
                   </label>
                   <button
                     type="submit"
@@ -328,7 +605,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {/* 1-Tap Rush-Hour Availability List */}
             <div className="rounded-3xl bg-white p-5 border border-stone-200 shadow-2xs">
               <h3 className="text-sm font-bold text-stone-900 mb-4">
-                1-Tap Rush-Hour Stock Toggles
+                1-Tap Rush-Hour Stock Toggles & Counter Routing
               </h3>
               <div className="divide-y divide-stone-100">
                 {state.menuItems.map((item) => (
@@ -348,7 +625,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </p>
                         <p className="text-xs text-stone-500">
                           {state.settings.currencySymbol}
-                          {item.price} • {item.isVeg ? 'Veg' : 'Non-Veg'}
+                          {item.price} • {item.isVeg ? 'Veg' : 'Non-Veg'} •{' '}
+                          <span className="font-semibold text-stone-700">
+                            {KITCHEN_COUNTER_LABELS[item.kitchenCounter]}
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -402,7 +682,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </button>
             </div>
 
-            {/* Add Table Form */}
             <form
               onSubmit={handleAddTable}
               className="no-print rounded-3xl bg-white p-5 border border-stone-200 shadow-2xs grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
@@ -462,7 +741,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </form>
 
-            {/* QR Cards Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {state.tables.map((table) => (
                 <QRGenerator
@@ -478,10 +756,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         {tab === 'settings' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Café Settings */}
+            {/* Outlet & Dispatch Settings */}
             <div className="rounded-3xl bg-white p-5 border border-stone-200 shadow-2xs space-y-4">
               <h3 className="text-sm font-bold text-stone-900">
-                Café & Guest Wi-Fi Settings
+                Outlet, GST & Kitchen Dispatch Settings
               </h3>
 
               <div className="space-y-3">
@@ -497,6 +775,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     }
                     className="mt-1 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm"
                   />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-stone-600">
+                    Kitchen Dispatch Mode
+                  </label>
+                  <div className="mt-1.5 grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        {
+                          id: 'auto_counter',
+                          title: 'Auto-Counter Routing',
+                          desc: 'Splits confirmed orders live to /kitchen counters',
+                        },
+                        {
+                          id: 'waiter_walkup',
+                          title: 'Waiter Walk-Up (Zero-HW)',
+                          desc: 'Waiters use Kitchen Pass View at counter',
+                        },
+                      ] as Array<{
+                        id: KitchenDispatchMode;
+                        title: string;
+                        desc: string;
+                      }>
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() =>
+                          store.updateSettings({ kitchenDispatchMode: m.id })
+                        }
+                        className={`rounded-2xl border p-3 text-left transition ${
+                          state.settings.kitchenDispatchMode === m.id
+                            ? 'border-stone-900 bg-stone-900 text-white'
+                            : 'border-stone-200 bg-stone-50 text-stone-800'
+                        }`}
+                      >
+                        <p className="text-xs font-bold">{m.title}</p>
+                        <p className="text-[10px] opacity-75 mt-0.5">
+                          {m.desc}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -528,22 +850,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-stone-600">
-                    GST Percentage (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={28}
-                    value={state.settings.gstPercent}
-                    onChange={(e) =>
-                      store.updateSettings({
-                        gstPercent: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="mt-1 w-32 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-stone-600">
+                      CGST (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={14}
+                      value={state.settings.cgstPercent}
+                      onChange={(e) => {
+                        const cgst = Number(e.target.value) || 0;
+                        store.updateSettings({
+                          cgstPercent: cgst,
+                          gstPercent: cgst + state.settings.sgstPercent,
+                        });
+                      }}
+                      className="mt-1 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-stone-600">
+                      SGST (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={14}
+                      value={state.settings.sgstPercent}
+                      onChange={(e) => {
+                        const sgst = Number(e.target.value) || 0;
+                        store.updateSettings({
+                          sgstPercent: sgst,
+                          gstPercent: state.settings.cgstPercent + sgst,
+                        });
+                      }}
+                      className="mt-1 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -620,6 +967,102 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
       </main>
+
+      {/* Print GST Receipt Modal */}
+      {receiptTableId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl space-y-4">
+            <div className="no-print flex items-center justify-between">
+              <h3 className="text-base font-bold text-stone-900">
+                GST Tax Invoice — {receiptTableName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReceiptTableId(null)}
+                className="rounded-full p-1 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-dashed border-stone-300 p-4 text-xs font-mono space-y-2">
+              <div className="text-center border-b border-dashed border-stone-300 pb-2">
+                <p className="font-bold text-sm">
+                  {state.settings.restaurantName}
+                </p>
+                <p className="text-[10px] text-stone-500">
+                  {receiptTableName} • {new Date().toLocaleString()}
+                </p>
+              </div>
+              {receiptOrders
+                .flatMap((o) => o.items)
+                .map((i) => (
+                  <div key={i.id} className="flex justify-between">
+                    <span>
+                      {i.quantity}x {i.name}
+                    </span>
+                    <span>
+                      {state.settings.currencySymbol}
+                      {(i.unitPrice +
+                        i.addons.reduce((a, b) => a + b.price, 0)) *
+                        i.quantity}
+                    </span>
+                  </div>
+                ))}
+              {(() => {
+                const sub = receiptOrders.reduce((s, o) => s + o.subtotal, 0);
+                const cgst = Number(
+                  ((sub * state.settings.cgstPercent) / 100).toFixed(2)
+                );
+                const sgst = Number(
+                  ((sub * state.settings.sgstPercent) / 100).toFixed(2)
+                );
+                return (
+                  <div className="border-t border-dashed border-stone-300 pt-2 space-y-1">
+                    <div className="flex justify-between">
+                      <span>Subtotal</span>
+                      <span>
+                        {state.settings.currencySymbol}
+                        {sub}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>CGST ({state.settings.cgstPercent}%)</span>
+                      <span>
+                        {state.settings.currencySymbol}
+                        {cgst}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>SGST ({state.settings.sgstPercent}%)</span>
+                      <span>
+                        {state.settings.currencySymbol}
+                        {sgst}
+                      </span>
+                    </div>
+                    <div className="flex justify-between font-bold text-sm pt-1 border-t border-dashed border-stone-300">
+                      <span>GRAND TOTAL</span>
+                      <span>
+                        {state.settings.currencySymbol}
+                        {sub + Math.round(cgst + sgst)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="no-print w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-stone-900 py-2.5 text-xs font-bold text-white"
+            >
+              <Printer className="w-4 h-4" />
+              Print GST Receipt
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

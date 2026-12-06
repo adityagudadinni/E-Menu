@@ -3,6 +3,7 @@ import {
   Activity,
   Award,
   ClipboardCheck,
+  Download,
   IndianRupee,
   Star,
   Users,
@@ -56,8 +57,71 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
         ).toFixed(1)
       : '5.0';
 
+  const handleDownloadShiftCsv = () => {
+    const rows: string[] = [
+      'OrderID,Table,Captain,Status,PaymentMode,Subtotal,CGST,SGST,Tip,Total,CreatedAt',
+    ];
+    state.orders.forEach((o) => {
+      const cgst = o.cgstAmount ?? Number((o.taxAmount / 2).toFixed(2));
+      const sgst = o.sgstAmount ?? Number((o.taxAmount / 2).toFixed(2));
+      rows.push(
+        [
+          o.id,
+          `"${o.tableName}"`,
+          `"${o.waiterName ?? o.verifyingWaiterName ?? 'Unassigned'}"`,
+          o.status,
+          `"${o.paymentMethod ?? 'Pending'}"`,
+          o.subtotal,
+          cgst,
+          sgst,
+          o.tipAmount,
+          o.totalAmount,
+          new Date(o.createdAt).toISOString(),
+        ].join(',')
+      );
+    });
+
+    rows.push('');
+    rows.push('Captain,ConfirmedOrders,TotalSales');
+    state.waiters.forEach((w) => {
+      const wOrders = state.orders.filter(
+        (o) => o.waiterId === w.id && CONFIRMED_OR_LATER.includes(o.status)
+      );
+      const wSales = wOrders.reduce((s, o) => s + o.totalAmount, 0);
+      rows.push(`"${w.name}",${wOrders.length},${wSales}`);
+    });
+
+    const blob = new Blob([rows.join('\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `NoWave-Shift-Summary-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-extrabold text-stone-900">
+            Executive Overview
+          </h2>
+          <p className="text-xs text-stone-500">
+            Live outlet KPIs, captain attribution, and shift export
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleDownloadShiftCsv}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-bold text-amber-300 shadow-xs hover:bg-stone-800"
+        >
+          <Download className="w-3.5 h-3.5" />
+          Download Shift Summary (CSV)
+        </button>
+      </div>
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-3xl bg-white p-5 border border-stone-200 shadow-2xs">

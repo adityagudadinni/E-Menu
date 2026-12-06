@@ -1,0 +1,19 @@
+{
+  "name": "NoWave Waiter & E-Menu",
+  "short_name": "NoWave",
+  "description": "Smart QR E-Menu, NoWave Tilt Lamp companion, and multi-counter restaurant operations.",
+  "start_url": "/waiter",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#1c1917",
+  "background_color": "#fafaf9",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

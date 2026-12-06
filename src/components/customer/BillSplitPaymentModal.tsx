@@ -14,7 +14,8 @@ import type { Order, PaymentMethod } from '../../lib/types';
 interface BillSplitPaymentModalProps {
   tableName: string;
   orders: Order[];
-  gstPercent: number;
+  cgstPercent: number;
+  sgstPercent: number;
   currencySymbol: string;
   onClose: () => void;
   onPayBill: (
@@ -31,7 +32,8 @@ const TIP_OPTIONS = [0, 5, 10, 15];
 export const BillSplitPaymentModal: React.FC<BillSplitPaymentModalProps> = ({
   tableName,
   orders,
-  gstPercent,
+  cgstPercent,
+  sgstPercent,
   currencySymbol,
   onClose,
   onPayBill,
@@ -41,7 +43,9 @@ export const BillSplitPaymentModal: React.FC<BillSplitPaymentModalProps> = ({
   );
   const allItems = unpaidOrders.flatMap((o) => o.items);
   const subtotal = unpaidOrders.reduce((s, o) => s + o.subtotal, 0);
-  const gst = unpaidOrders.reduce((s, o) => s + o.taxAmount, 0);
+  const cgst = Number(((subtotal * cgstPercent) / 100).toFixed(2));
+  const sgst = Number(((subtotal * sgstPercent) / 100).toFixed(2));
+  const gst = Math.round(cgst + sgst);
 
   const [tipPct, setTipPct] = useState(5);
   const [splitMode, setSplitMode] = useState<'equal' | 'custom'>('equal');
@@ -160,10 +164,17 @@ export const BillSplitPaymentModal: React.FC<BillSplitPaymentModalProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between text-stone-600">
-                  <span>GST ({gstPercent}%)</span>
+                  <span>CGST ({cgstPercent}%)</span>
                   <span>
                     {currencySymbol}
-                    {gst}
+                    {cgst.toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-stone-600">
+                  <span>SGST ({sgstPercent}%)</span>
+                  <span>
+                    {currencySymbol}
+                    {sgst.toFixed(2)}
                   </span>
                 </div>
               </div>

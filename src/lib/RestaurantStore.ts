@@ -9,6 +9,8 @@ import type {
   RestaurantState,
   TableConfig,
   TableSession,
+  VoidLogEntry,
+  VoidReason,
   WaiterProfile,
 } from './types';
 import { INITIAL_RESTAURANT_STATE, generateOtp } from './seedData';
@@ -85,7 +87,21 @@ class RestaurantStoreEngine {
         return INITIAL_RESTAURANT_STATE;
       }
       const parsed = JSON.parse(raw) as RestaurantState;
-      return parsed;
+      return {
+        ...INITIAL_RESTAURANT_STATE,
+        ...parsed,
+        settings: {
+          ...INITIAL_RESTAURANT_STATE.settings,
+          ...(parsed.settings ?? {}),
+        },
+        voidLogs: Array.isArray(parsed.voidLogs) ? parsed.voidLogs : [],
+        menuItems: Array.isArray(parsed.menuItems)
+          ? parsed.menuItems.map((m) => ({
+              ...m,
+              kitchenCounter: m.kitchenCounter ?? 'main_kitchen',
+            }))
+          : INITIAL_RESTAURANT_STATE.menuItems,
+      };
     } catch {
       return INITIAL_RESTAURANT_STATE;
     }
@@ -257,9 +273,13 @@ class RestaurantStoreEngine {
           item.quantity,
       0
     );
-    const taxAmount = Math.round(
-      (subtotal * this.state.settings.gstPercent) / 100
+    const cgstAmount = Number(
+      ((subtotal * (this.state.settings.cgstPercent ?? 2.5)) / 100).toFixed(2)
     );
+    const sgstAmount = Number(
+      ((subtotal * (this.state.settings.sgstPercent ?? 2.5)) / 100).toFixed(2)
+    );
+    const taxAmount = Math.round(cgstAmount + sgstAmount);
     const totalAmount = subtotal + taxAmount;
 
     const maxPrep = items.reduce((max, item) => {
@@ -274,11 +294,13 @@ class RestaurantStoreEngine {
       id: `ORD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
       tableId: table.id,
       tableName: table.name,
-      items,
+      items: items.map((i) => ({ ...i, itemStatus: 'preparing' })),
       status: 'awaiting_otp',
       orderOtp: dynamicOtp,
       subtotal,
       taxAmount,
+      cgstAmount,
+      sgstAmount,
       tipAmount: 0,
       totalAmount,
       createdAt: now,
@@ -336,6 +358,7 @@ class RestaurantStoreEngine {
     const now = Date.now();
     const waiterId = order.verifyingWaiterId;
     const waiterName = order.verifyingWaiterName;
+    const autoCounter = this.state.settings.kitchenDispatchMode === 'auto_counter';
 
     this.commit((prev) => ({
       ...prev,
@@ -368,9 +391,10 @@ class RestaurantStoreEngine {
         o.id === orderId
           ? {
               ...o,
-              status: 'confirmed',
+              status: autoCounter ? 'preparing' : 'confirmed',
               orderOtp: undefined,
               verifiedAt: now,
+              orderedAtKitchenAt: autoCounter ? now : o.orderedAtKitchenAt,
               updatedAt: now,
               waiterId: waiterId ?? o.waiterId,
               waiterName: waiterName ?? o.waiterName,
@@ -380,6 +404,256 @@ class RestaurantStoreEngine {
     }));
 
     return { ok: true };
+  }
+
+  placeCaptainOrder(
+    tableId: string,
+    items: OrderItem[],
+    captain: WaiterProfile
+  ): { ok: boolean; error?: string; order?: Order } {
+    const table = this.state.tables.find((t) => t.id === tableId);
+    if (!table) return { ok: false, error: 'Table not found.' };
+    if (items.length === 0) return { ok: false, error: 'Add at least 1 dish.' };
+
+    const subtotal = items.reduce(
+      (sum, item) =>
+        sum +
+        (item.unitPrice +
+          item.addons.reduce((aSum, a) => aSum + a.price, 0)) *
+          item.quantity,
+      0
+    );
+    const cgstAmount = Number(
+      ((subtotal * (this.state.settings.cgstPercent ?? 2.5)) / 100).toFixed(2)
+    );
+    const sgstAmount = Number(
+      ((subtotal * (this.state.settings.sgstPercent ?? 2.5)) / 100).toFixed(2)
+    );
+    const taxAmount = Math.round(cgstAmount + sgstAmount);
+    const totalAmount = subtotal + taxAmount;
+    const maxPrep = items.reduce((max, item) => {
+      const menu = this.state.menuItems.find((m) => m.id === item.menuItemId);
+      return Math.max(max, menu?.prepTimeMins ?? 12);
+    }, 10);
+
+    const now = Date.now();
+    const autoCounter = this.state.settings.kitchenDispatchMode === 'auto_counter';
+
+    const newOrder: Order = {
+      id: `ORD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+      tableId: table.id,
+      tableName: table.name,
+      items: items.map((i) => ({ ...i, itemStatus: 'preparing' })),
+      status: autoCounter ? 'preparing' : 'confirmed',
+      subtotal,
+      taxAmount,
+      cgstAmount,
+      sgstAmount,
+      tipAmount: 0,
+      totalAmount,
+      createdAt: now,
+      updatedAt: now,
+      verifiedAt: now,
+      orderedAtKitchenAt: autoCounter ? now : undefined,
+      waiterId: captain.id,
+      waiterName: captain.name,
+      estimatedPrepMins: maxPrep,
+    };
+
+    this.commit((prev) => {
+      const prevSession: TableSession = prev.sessions[tableId] ?? {
+        tableId: table.id,
+        tableName: table.name,
+        otpVerified: true,
+        assignedWaiterId: captain.id,
+        assignedWaiterName: captain.name,
+        activeOrderIds: [],
+        startedAt: now,
+        lastActivityAt: now,
+      };
+      return {
+        ...prev,
+        tables: prev.tables.map((t) =>
+          t.id === tableId
+            ? {
+                ...t,
+                assignedWaiterId: t.assignedWaiterId ?? captain.id,
+                assignedWaiterName: t.assignedWaiterName ?? captain.name,
+              }
+            : t
+        ),
+        orders: [newOrder, ...prev.orders],
+        sessions: {
+          ...prev.sessions,
+          [tableId]: {
+            ...prevSession,
+            otpVerified: true,
+            assignedWaiterId: prevSession.assignedWaiterId ?? captain.id,
+            assignedWaiterName: prevSession.assignedWaiterName ?? captain.name,
+            activeOrderIds: [...prevSession.activeOrderIds, newOrder.id],
+            lastActivityAt: now,
+          },
+        },
+      };
+    });
+
+    return { ok: true, order: newOrder };
+  }
+
+  approveRepeatOrder(orderId: string, captain: WaiterProfile) {
+    const now = Date.now();
+    const autoCounter = this.state.settings.kitchenDispatchMode === 'auto_counter';
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId && o.status === 'awaiting_otp'
+          ? {
+              ...o,
+              status: autoCounter ? 'preparing' : 'confirmed',
+              orderOtp: undefined,
+              verifiedAt: now,
+              orderedAtKitchenAt: autoCounter ? now : o.orderedAtKitchenAt,
+              updatedAt: now,
+              waiterId: captain.id,
+              waiterName: captain.name,
+            }
+          : o
+      ),
+    }));
+  }
+
+  toggleOrderItemReady(orderId: string, orderItemId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) => {
+        if (o.id !== orderId) return o;
+        const nextItems = o.items.map((item) =>
+          item.id === orderItemId
+            ? {
+                ...item,
+                itemStatus: (item.itemStatus === 'ready'
+                  ? 'preparing'
+                  : 'ready') as 'preparing' | 'ready',
+              }
+            : item
+        );
+        const allReady = nextItems.every((i) => i.itemStatus === 'ready');
+        const nextStatus =
+          o.status === 'preparing' || o.status === 'ready'
+            ? allReady
+              ? 'ready'
+              : 'preparing'
+            : o.status;
+        return {
+          ...o,
+          items: nextItems,
+          status: nextStatus,
+          updatedAt: now,
+        };
+      }),
+    }));
+  }
+
+  voidOrderItem(
+    orderId: string,
+    orderItemId: string,
+    reason: VoidReason,
+    actorName: string
+  ) {
+    const now = Date.now();
+    this.commit((prev) => {
+      const targetOrder = prev.orders.find((o) => o.id === orderId);
+      const targetItem = targetOrder?.items.find((i) => i.id === orderItemId);
+      if (!targetOrder || !targetItem) return prev;
+
+      const itemAmount =
+        (targetItem.unitPrice +
+          targetItem.addons.reduce((a, b) => a + b.price, 0)) *
+        targetItem.quantity;
+
+      const logEntry: VoidLogEntry = {
+        id: `VOID-${now.toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        orderId: targetOrder.id,
+        tableId: targetOrder.tableId,
+        tableName: targetOrder.tableName,
+        itemName: targetItem.name,
+        quantity: targetItem.quantity,
+        amount: itemAmount,
+        reason,
+        actorName,
+        createdAt: now,
+      };
+
+      const remainingItems = targetOrder.items.filter(
+        (i) => i.id !== orderItemId
+      );
+      const nextSubtotal = remainingItems.reduce(
+        (sum, item) =>
+          sum +
+          (item.unitPrice + item.addons.reduce((a, b) => a + b.price, 0)) *
+            item.quantity,
+        0
+      );
+      const cgstAmount = Number(
+        ((nextSubtotal * (prev.settings.cgstPercent ?? 2.5)) / 100).toFixed(2)
+      );
+      const sgstAmount = Number(
+        ((nextSubtotal * (prev.settings.sgstPercent ?? 2.5)) / 100).toFixed(2)
+      );
+      const taxAmount = Math.round(cgstAmount + sgstAmount);
+
+      return {
+        ...prev,
+        voidLogs: [logEntry, ...(prev.voidLogs ?? [])],
+        orders: prev.orders.map((o) => {
+          if (o.id !== orderId) return o;
+          if (remainingItems.length === 0) {
+            return {
+              ...o,
+              items: [],
+              status: 'cancelled',
+              subtotal: 0,
+              taxAmount: 0,
+              cgstAmount: 0,
+              sgstAmount: 0,
+              totalAmount: 0,
+              updatedAt: now,
+            };
+          }
+          return {
+            ...o,
+            items: remainingItems,
+            subtotal: nextSubtotal,
+            taxAmount,
+            cgstAmount,
+            sgstAmount,
+            totalAmount: nextSubtotal + taxAmount + o.tipAmount,
+            updatedAt: now,
+          };
+        }),
+      };
+    });
+  }
+
+  verifyAndSettleBill(tableId: string, paymentMethod: PaymentMethod = 'Cash at Counter') {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.tableId === tableId && o.status !== 'cancelled'
+          ? {
+              ...o,
+              status: 'paid',
+              paymentMethod: o.paymentMethod ?? paymentMethod,
+              settledByCashier: true,
+              settledAt: now,
+              paidAt: o.paidAt ?? now,
+              updatedAt: now,
+            }
+          : o
+      ),
+    }));
   }
 
   payTableBill(
