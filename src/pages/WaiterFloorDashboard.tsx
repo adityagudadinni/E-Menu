@@ -63,7 +63,7 @@ export const WaiterFloorDashboard: React.FC = () => {
     window.sessionStorage.getItem(WAITER_SESSION_KEY)
   );
 
-  const [activeTab, setActiveTab] = useState<'floor' | 'my_tables'>('floor');
+  const [activeTab, setActiveTab] = useState<'floor' | 'my_tables' | 'all_tables'>('floor');
   const [muted, setMuted] = useState(false);
   const [captainModalOpen, setCaptainModalOpen] = useState(false);
   const [inspectedTable, setInspectedTable] = useState<TableConfig | null>(
@@ -241,7 +241,7 @@ export const WaiterFloorDashboard: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-semibold text-stone-300 hover:text-white"
             >
               <LogOut className="w-3.5 h-3.5" />
-              End Shift
+              Switch Waiter
             </button>
           </div>
         </div>
@@ -282,6 +282,17 @@ export const WaiterFloorDashboard: React.FC = () => {
                   {readyItemCount} Ready
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('all_tables')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                activeTab === 'all_tables'
+                  ? 'bg-amber-400 text-stone-950'
+                  : 'bg-stone-900 text-stone-300 hover:bg-stone-800'
+              }`}
+            >
+              All Floor Tables ({state.tables.length})
             </button>
           </div>
 
@@ -328,12 +339,23 @@ export const WaiterFloorDashboard: React.FC = () => {
               store.confirmOrderByWaiter(orderId, activeWaiter);
               setActiveTab('my_tables');
             }}
+            onVerifyOtpInputByWaiter={(orderId, enteredOtp) => {
+              const res = store.confirmOrderWithOtp(
+                orderId,
+                enteredOtp,
+                activeWaiter
+              );
+              if (res.ok) {
+                setActiveTab('my_tables');
+              }
+              return res;
+            }}
             onApproveRepeatOrder={(orderId) => {
               store.approveRepeatOrder(orderId, activeWaiter);
               setActiveTab('my_tables');
             }}
           />
-        ) : myTables.length === 0 ? (
+        ) : activeTab === 'my_tables' && myTables.length === 0 ? (
           <div className="rounded-3xl bg-white p-12 text-center border border-stone-200">
             <ClipboardList className="w-10 h-10 text-stone-300 mx-auto mb-3" />
             <h3 className="text-base font-bold text-stone-900">
@@ -353,7 +375,7 @@ export const WaiterFloorDashboard: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-5">
-            {myTables.map((table) => {
+            {(activeTab === 'all_tables' ? state.tables : myTables).map((table) => {
               const tableOrders: Order[] = state.orders.filter(
                 (o) => o.tableId === table.id && o.status !== 'cancelled'
               );
@@ -440,7 +462,24 @@ export const WaiterFloorDashboard: React.FC = () => {
                           className="inline-flex items-center gap-1.5 rounded-xl bg-sky-400 px-3.5 py-2 text-xs font-extrabold text-stone-950 hover:bg-sky-300"
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          Mark Bill Delivered to Customer
+                          Bring Printed Bill & Mark Delivered
+                        </button>
+                      )}
+
+                      {hasBillPresented && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            store.verifyAndSettleBill(
+                              table.id,
+                              'Cash at Counter'
+                            );
+                            store.settleAndCloseTable(table.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-stone-950 hover:bg-emerald-400"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Mark Cash/UPI Paid & Close Table
                         </button>
                       )}
 
@@ -498,9 +537,10 @@ export const WaiterFloorDashboard: React.FC = () => {
                           return acc;
                         }, {});
 
-                        const hasReadyItems = order.items.some(
+                        const readyCount = order.items.filter(
                           (i) => i.itemStatus === 'ready'
-                        );
+                        ).length;
+                        const hasReadyItems = readyCount > 0;
 
                         return (
                           <div
@@ -569,12 +609,13 @@ export const WaiterFloorDashboard: React.FC = () => {
                                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700"
                                   >
                                     <UtensilsCrossed className="w-3.5 h-3.5" />
-                                    Deliver Ready Items
+                                    Serve Ready Items ({readyCount})
                                   </button>
                                 )}
 
                                 {(order.status === 'preparing' ||
-                                  order.status === 'ready_to_serve') && (
+                                  order.status === 'ready_to_serve' ||
+                                  order.status === 'sent_to_kitchen') && (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -595,7 +636,7 @@ export const WaiterFloorDashboard: React.FC = () => {
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-extrabold text-stone-900 hover:bg-stone-100"
                                   >
                                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                                    Mark Order Served
+                                    Mark All Served
                                   </button>
                                 )}
 

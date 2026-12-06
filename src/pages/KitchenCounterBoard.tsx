@@ -208,7 +208,9 @@ export const KitchenCounterBoard: React.FC = () => {
                                   }`}
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" />
-                                  {isReady ? 'Ready to Serve' : 'Mark Done'}
+                                  {isReady
+                                    ? 'Ready to Serve'
+                                    : 'Mark Done (Ready to Serve)'}
                                 </button>
                               )}
                             </div>
@@ -217,6 +219,21 @@ export const KitchenCounterBoard: React.FC = () => {
                       })}
                     </div>
                   </div>
+
+                  {matchingItems.some((i) => i.itemStatus === 'cooking') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        store.markAllKitchenItemsDone(
+                          order.id,
+                          counterFilter === 'all' ? undefined : counterFilter
+                        )
+                      }
+                      className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-extrabold text-stone-950 hover:bg-emerald-400 transition"
+                    >
+                      Mark All Items Done
+                    </button>
+                  )}
                 </div>
               );
             })}

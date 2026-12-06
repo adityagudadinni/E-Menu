@@ -16,7 +16,7 @@ import type {
 import { INITIAL_RESTAURANT_STATE, generateOtp } from './seedData';
 
 const STORAGE_KEY = 'nowave_emenu_state_v2';
-const REALTIME_CHANNEL = 'nowave_realtime_bus';
+const REALTIME_CHANNEL = 'nowave_restaurant_realtime_bus';
 
 export const isSupabaseConfigured = Boolean(
   import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -87,6 +87,35 @@ class RestaurantStoreEngine {
         return INITIAL_RESTAURANT_STATE;
       }
       const parsed = JSON.parse(raw) as RestaurantState;
+      const normalizeStatus = (s: string): Order['status'] => {
+        if (s === 'confirmed') return 'otp_verified';
+        if (s === 'ready') return 'ready_to_serve';
+        if (s === 'pending') return 'awaiting_otp';
+        return s as Order['status'];
+      };
+
+      const normalizedOrders: Order[] = Array.isArray(parsed.orders)
+        ? parsed.orders.map((o) => ({
+            ...o,
+            status: normalizeStatus(o.status),
+            items: Array.isArray(o.items)
+              ? o.items.map((item, idx) => ({
+                  ...item,
+                  id:
+                    item.id ||
+                    `oi-mig-${o.id}-${idx}-${Math.random()
+                      .toString(36)
+                      .slice(2, 5)}`,
+                  kitchenCounter: item.kitchenCounter ?? 'main_kitchen',
+                  itemStatus:
+                    item.itemStatus === 'ready' || item.itemStatus === 'served'
+                      ? item.itemStatus
+                      : 'cooking',
+                }))
+              : [],
+          }))
+        : [];
+
       return {
         ...INITIAL_RESTAURANT_STATE,
         ...parsed,
@@ -94,6 +123,7 @@ class RestaurantStoreEngine {
           ...INITIAL_RESTAURANT_STATE.settings,
           ...(parsed.settings ?? {}),
         },
+        orders: normalizedOrders,
         voidLogs: Array.isArray(parsed.voidLogs) ? parsed.voidLogs : [],
         menuItems: Array.isArray(parsed.menuItems)
           ? parsed.menuItems.map((m) => ({
@@ -623,6 +653,33 @@ class RestaurantStoreEngine {
     }));
   }
 
+  markAllKitchenItemsDone(orderId: string, counterFilter?: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) => {
+        if (o.id !== orderId) return o;
+        const nextItems = o.items.map((item) => {
+          if (item.itemStatus === 'served') return item;
+          if (
+            counterFilter &&
+            (item.kitchenCounter ?? 'main_kitchen') !== counterFilter
+          ) {
+            return item;
+          }
+          return { ...item, itemStatus: 'ready' as const };
+        });
+        const anyReady = nextItems.some((i) => i.itemStatus === 'ready');
+        return {
+          ...o,
+          items: nextItems,
+          status: anyReady ? 'ready_to_serve' : o.status,
+          updatedAt: now,
+        };
+      }),
+    }));
+  }
+
   markOrderItemServed(orderId: string, orderItemId: string) {
     const now = Date.now();
     this.commit((prev) => ({
@@ -863,7 +920,7 @@ class RestaurantStoreEngine {
     if (unservedCount > 0) {
       return {
         ok: false,
-        error: `Cannot mark order served yet: ${unservedCount} item(s) are still cooking or unserved.`,
+        error: `Still ${unservedCount} item(s) not served yet — wait for kitchen to finish all items before sending bill.`,
       };
     }
 

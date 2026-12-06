@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle2,
@@ -21,6 +21,10 @@ interface StaffFloorMapProps {
   orders: Order[];
   onSelectTable: (table: TableConfig) => void;
   onConfirmOrderByWaiter: (orderId: string) => void;
+  onVerifyOtpInputByWaiter: (
+    orderId: string,
+    enteredOtp: string
+  ) => { ok: boolean; error?: string };
   onApproveRepeatOrder: (orderId: string) => void;
 }
 
@@ -74,9 +78,12 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
   orders,
   onSelectTable,
   onConfirmOrderByWaiter,
+  onVerifyOtpInputByWaiter,
   onApproveRepeatOrder,
 }) => {
   const awaitingOrders = orders.filter((o) => o.status === 'awaiting_otp');
+  const [otpInputs, setOtpInputs] = useState<Record<string, string>>({});
+  const [otpErrors, setOtpErrors] = useState<Record<string, string>>({});
 
   return (
     <div className="space-y-5">
@@ -87,7 +94,7 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
             <div className="flex items-center gap-2 text-amber-950 font-extrabold text-sm">
               <KeyRound className="w-4 h-4 text-amber-700" />
               <span>
-                Incoming Order Requests ({awaitingOrders.length}) — Open to Any Free Waiter
+                New Table Orders — Share OTP ({awaitingOrders.length})
               </span>
             </div>
           </div>
@@ -134,6 +141,44 @@ export const StaffFloorMap: React.FC<StaffFloorMapProps> = ({
                       {order.orderOtp}
                     </span>
                   </div>
+
+                  {/* Direct Verify OTP at Table Input */}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={otpInputs[order.id] ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 4);
+                        setOtpInputs((p) => ({ ...p, [order.id]: val }));
+                        setOtpErrors((p) => ({ ...p, [order.id]: '' }));
+                      }}
+                      placeholder="Enter 4-digit OTP"
+                      className="w-36 rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-xs font-mono font-bold tracking-widest text-stone-900 focus:border-stone-900 focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code = otpInputs[order.id] ?? '';
+                        const res = onVerifyOtpInputByWaiter(order.id, code);
+                        if (!res.ok) {
+                          setOtpErrors((p) => ({
+                            ...p,
+                            [order.id]: res.error ?? 'OTP mismatch',
+                          }));
+                        }
+                      }}
+                      className="flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-extrabold text-stone-900 hover:bg-stone-100"
+                    >
+                      Verify OTP at Table
+                    </button>
+                  </div>
+                  {otpErrors[order.id] && (
+                    <p className="text-[11px] font-semibold text-rose-600">
+                      {otpErrors[order.id]}
+                    </p>
+                  )}
 
                   <div className="flex flex-wrap gap-2">
                     {isRepeatVerifiedTable && (
