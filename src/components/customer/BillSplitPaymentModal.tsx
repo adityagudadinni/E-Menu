@@ -63,6 +63,11 @@ export const BillSplitPaymentModal: React.FC<BillSplitPaymentModalProps> = ({
       ? Math.ceil(grandTotal / Math.max(1, splitCount))
       : Number(customShare) || grandTotal;
 
+  const isBillPresented = unpaidOrders.some(
+    (o) => o.status === 'bill_presented'
+  );
+  const isBillPrinted = unpaidOrders.some((o) => o.status === 'bill_printed');
+
   const handleConfirmPay = () => {
     onPayBill(method, tipAmount, splitCount, rating, reviewNote.trim() || undefined);
     setPaidDone(true);
@@ -333,15 +338,25 @@ export const BillSplitPaymentModal: React.FC<BillSplitPaymentModalProps> = ({
               />
             </div>
 
-            <button
-              type="button"
-              onClick={handleConfirmPay}
-              className="w-full rounded-2xl bg-emerald-600 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-700"
-            >
-              Pay {currencySymbol}
-              {perPerson} {splitCount > 1 && splitMode === 'equal' ? '(Your Share)' : ''} • Total {currencySymbol}
-              {grandTotal}
-            </button>
+            {isBillPresented ? (
+              <button
+                type="button"
+                onClick={handleConfirmPay}
+                className="w-full rounded-2xl bg-emerald-600 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-700"
+              >
+                Pay {currencySymbol}
+                {perPerson}{' '}
+                {splitCount > 1 && splitMode === 'equal' ? '(Your Share)' : ''}{' '}
+                • Total {currencySymbol}
+                {grandTotal}
+              </button>
+            ) : (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-center text-xs font-bold text-amber-900">
+                {isBillPrinted
+                  ? 'Your server is bringing your bill to the table... Payment unlocks once delivered.'
+                  : 'Your bill is being prepared by the counter... Ask your server to send the bill when ready.'}
+              </div>
+            )}
           </div>
         )}
       </motion.div>

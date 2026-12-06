@@ -30,9 +30,7 @@ export function getTableVisualState(
   session?: TableSession
 ): TableState {
   const hasAwaitingOtp = orders.some(
-    (o) =>
-      o.tableId === table.id &&
-      (o.status === 'awaiting_otp' || o.status === 'pending')
+    (o) => o.tableId === table.id && o.status === 'awaiting_otp'
   );
   if (hasAwaitingOtp) return 'needs_otp';
 

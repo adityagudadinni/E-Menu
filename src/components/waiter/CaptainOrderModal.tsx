@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Minus, Plus, Search, Trash2, Utensils, X } from 'lucide-react';
+import { mergeCartItem } from '../../lib/cartUtils';
 import type {
   MenuItem,
   OrderItem,
@@ -72,9 +73,8 @@ export const CaptainOrderModal: React.FC<CaptainOrderModalProps> = ({
     const spice = spiceMap[item.id] ?? 'Medium';
     const notes = notesMap[item.id]?.trim();
 
-    setCart((prev) => [
-      ...prev,
-      {
+    setCart((prev) =>
+      mergeCartItem(prev, {
         id: `cap-${Date.now().toString(36)}-${Math.random()
           .toString(36)
           .slice(2, 5)}`,
@@ -89,8 +89,8 @@ export const CaptainOrderModal: React.FC<CaptainOrderModalProps> = ({
         isVeg: item.isVeg,
         kitchenCounter: item.kitchenCounter,
         itemStatus: 'cooking',
-      },
-    ]);
+      })
+    );
     setNotesMap((p) => ({ ...p, [item.id]: '' }));
   };
 

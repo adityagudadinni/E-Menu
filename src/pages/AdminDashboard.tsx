@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertOctagon,
   BarChart3,
+  BellRing,
   CheckCircle2,
   LogOut,
   Plus,
@@ -87,6 +88,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [cashierPayMode, setCashierPayMode] = useState<
     Record<string, PaymentMethod>
   >({});
+
+  const pendingBillTables = state.tables.filter((t) =>
+    state.orders.some(
+      (o) => o.tableId === t.id && o.status === 'bill_requested'
+    )
+  );
+  const prevBillReqRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (pendingBillTables.length > prevBillReqRef.current) {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(740, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(980, ctx.currentTime + 0.14);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.36);
+        }
+      } catch {
+        // ignore autoplay restrictions
+      }
+    }
+    prevBillReqRef.current = pendingBillTables.length;
+  }, [pendingBillTables.length]);
 
   useEffect(() => {
     const authed = window.sessionStorage.getItem(ADMIN_AUTH_KEY) === 'true';
@@ -267,12 +303,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <Icon className="w-4 h-4" />
               {label}
+              {id === 'cashier' && pendingBillTables.length > 0 && (
+                <span className="ml-1 rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] text-white">
+                  {pendingBillTables.length}
+                </span>
+              )}
             </button>
           ))}
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pt-6">
+      <main className="mx-auto max-w-6xl px-4 pt-6 space-y-6">
+        {/* Pending Bill Print Requests Alert Queue */}
+        {pendingBillTables.length > 0 && (
+          <div className="no-print rounded-3xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3 shadow-sm">
+            <div className="flex items-center gap-2 text-amber-950 font-extrabold text-sm">
+              <BellRing className="w-4 h-4 text-amber-700 animate-bounce" />
+              <span>
+                Pending Bill Print Requests ({pendingBillTables.length})
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {pendingBillTables.map((t) => {
+                const tOrders = state.orders.filter(
+                  (o) => o.tableId === t.id && o.status === 'bill_requested'
+                );
+                const sub = tOrders.reduce((s, o) => s + o.subtotal, 0);
+                const cgst = Number(
+                  ((sub * state.settings.cgstPercent) / 100).toFixed(2)
+                );
+                const sgst = Number(
+                  ((sub * state.settings.sgstPercent) / 100).toFixed(2)
+                );
+                const grand = sub + Math.round(cgst + sgst);
+
+                return (
+                  <div
+                    key={t.id}
+                    className="rounded-2xl bg-white p-3.5 border border-amber-200 flex items-center justify-between gap-2 shadow-xs"
+                  >
+                    <div>
+                      <p className="text-sm font-extrabold text-stone-900">
+                        {t.name} • {state.settings.currencySymbol}
+                        {grand}
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        Captain: {t.assignedWaiterName ?? 'Unassigned'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        store.printBillForTable(t.id);
+                        setReceiptTableId(t.id);
+                      }}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-stone-900 px-3 py-2 text-xs font-extrabold text-amber-300 hover:bg-stone-800"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Print Bill & Send to Waiter
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {tab === 'overview' && <ExecutiveDashboardView state={state} />}
 
         {tab === 'cashier' && (

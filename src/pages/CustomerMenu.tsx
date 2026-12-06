@@ -9,6 +9,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { useRestaurantStore } from '../lib/RestaurantStore';
+import { mergeCartItem } from '../lib/cartUtils';
 import type { DietaryTag, MenuItem, OrderItem } from '../lib/types';
 import { NoWaveLampBanner } from '../components/customer/NoWaveLampBanner';
 import { ItemCustomizationModal } from '../components/customer/ItemCustomizationModal';
@@ -96,7 +97,7 @@ export const CustomerMenu: React.FC = () => {
   );
 
   const handleAddToCart = (orderItem: OrderItem) => {
-    setCart((prev) => [...prev, orderItem]);
+    setCart((prev) => mergeCartItem(prev, orderItem));
   };
 
   const handleUpdateQty = (itemId: string, delta: number) => {

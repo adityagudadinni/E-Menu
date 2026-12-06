@@ -362,8 +362,6 @@ class RestaurantStoreEngine {
       waiter?.id ?? order.waiterId ?? existingTable?.assignedWaiterId;
     const waiterName =
       waiter?.name ?? order.waiterName ?? existingTable?.assignedWaiterName;
-    const autoCounter =
-      this.state.settings.kitchenDispatchMode === 'auto_counter';
 
     this.commit((prev) => ({
       ...prev,
@@ -397,10 +395,9 @@ class RestaurantStoreEngine {
         o.id === orderId
           ? {
               ...o,
-              status: autoCounter ? 'preparing' : 'confirmed',
+              status: 'otp_verified',
               orderOtp: undefined,
               verifiedAt: now,
-              orderedAtKitchenAt: autoCounter ? now : o.orderedAtKitchenAt,
               updatedAt: now,
               waiterId,
               waiterName,
@@ -455,14 +452,13 @@ class RestaurantStoreEngine {
     }, 10);
 
     const now = Date.now();
-    const autoCounter = this.state.settings.kitchenDispatchMode === 'auto_counter';
 
     const newOrder: Order = {
       id: `ORD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
       tableId: table.id,
       tableName: table.name,
       items: items.map((i) => ({ ...i, itemStatus: 'cooking' })),
-      status: autoCounter ? 'preparing' : 'confirmed',
+      status: 'otp_verified',
       subtotal,
       taxAmount,
       cgstAmount,
@@ -472,7 +468,6 @@ class RestaurantStoreEngine {
       createdAt: now,
       updatedAt: now,
       verifiedAt: now,
-      orderedAtKitchenAt: autoCounter ? now : undefined,
       waiterId: captain.id,
       waiterName: captain.name,
       estimatedPrepMins: maxPrep,
@@ -520,20 +515,52 @@ class RestaurantStoreEngine {
 
   approveRepeatOrder(orderId: string, captain: WaiterProfile) {
     const now = Date.now();
-    const autoCounter = this.state.settings.kitchenDispatchMode === 'auto_counter';
     this.commit((prev) => ({
       ...prev,
       orders: prev.orders.map((o) =>
         o.id === orderId && o.status === 'awaiting_otp'
           ? {
               ...o,
-              status: autoCounter ? 'preparing' : 'confirmed',
+              status: 'otp_verified',
               orderOtp: undefined,
               verifiedAt: now,
-              orderedAtKitchenAt: autoCounter ? now : o.orderedAtKitchenAt,
               updatedAt: now,
               waiterId: captain.id,
               waiterName: captain.name,
+            }
+          : o
+      ),
+    }));
+  }
+
+  sendOrderToKitchen(orderId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId && o.status === 'otp_verified'
+          ? {
+              ...o,
+              status: 'sent_to_kitchen',
+              sentToKitchenAt: now,
+              updatedAt: now,
+            }
+          : o
+      ),
+    }));
+  }
+
+  startPreparingOrder(orderId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId && o.status === 'sent_to_kitchen'
+          ? {
+              ...o,
+              status: 'preparing',
+              orderedAtKitchenAt: now,
+              updatedAt: now,
             }
           : o
       ),
@@ -554,19 +581,42 @@ class RestaurantStoreEngine {
             item.itemStatus === 'ready' ? 'cooking' : 'ready';
           return { ...item, itemStatus: nextItemStatus };
         });
-        const allReadyOrServed = nextItems.every(
-          (i) => i.itemStatus === 'ready' || i.itemStatus === 'served'
-        );
-        const nextStatus =
-          o.status === 'preparing' || o.status === 'ready'
-            ? allReadyOrServed
-              ? 'ready'
-              : 'preparing'
-            : o.status;
+        const anyReady = nextItems.some((i) => i.itemStatus === 'ready');
+        const allServed = nextItems.every((i) => i.itemStatus === 'served');
+        const nextStatus: Order['status'] = allServed
+          ? 'served'
+          : anyReady
+          ? 'ready_to_serve'
+          : o.status === 'ready_to_serve'
+          ? 'preparing'
+          : o.status;
         return {
           ...o,
           items: nextItems,
           status: nextStatus,
+          updatedAt: now,
+        };
+      }),
+    }));
+  }
+
+  deliverReadyItems(orderId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) => {
+        if (o.id !== orderId) return o;
+        const nextItems = o.items.map((item) =>
+          item.itemStatus === 'ready'
+            ? { ...item, itemStatus: 'served' as const }
+            : item
+        );
+        const allServed = nextItems.every((i) => i.itemStatus === 'served');
+        return {
+          ...o,
+          items: nextItems,
+          status: allServed ? 'served' : 'preparing',
+          servedAt: allServed ? now : o.servedAt,
           updatedAt: now,
         };
       }),
@@ -733,34 +783,6 @@ class RestaurantStoreEngine {
   }
 
   // --- Waiter Actions ---
-  claimTable(tableId: string, waiter: WaiterProfile) {
-    const now = Date.now();
-    this.commit((prev) => ({
-      ...prev,
-      tables: prev.tables.map((t) =>
-        t.id === tableId
-          ? { ...t, assignedWaiterId: waiter.id, assignedWaiterName: waiter.name }
-          : t
-      ),
-      sessions: {
-        ...prev.sessions,
-        [tableId]: {
-          ...(prev.sessions[tableId] ?? {
-            tableId,
-            tableName:
-              prev.tables.find((t) => t.id === tableId)?.name ?? tableId,
-            activeOrderIds: [],
-            startedAt: now,
-          }),
-          otpVerified: true,
-          assignedWaiterId: waiter.id,
-          assignedWaiterName: waiter.name,
-          lastActivityAt: now,
-        },
-      },
-    }));
-  }
-
   markOrderedAtKitchen(orderId: string, waiter: WaiterProfile) {
     const now = Date.now();
     this.commit((prev) => ({
@@ -774,6 +796,58 @@ class RestaurantStoreEngine {
               updatedAt: now,
               waiterId: o.waiterId ?? waiter.id,
               waiterName: o.waiterName ?? waiter.name,
+            }
+          : o
+      ),
+    }));
+  }
+
+  requestBillFromManager(tableId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.tableId === tableId && o.status === 'served'
+          ? {
+              ...o,
+              status: 'bill_requested',
+              billRequestedAt: now,
+              updatedAt: now,
+            }
+          : o
+      ),
+    }));
+  }
+
+  printBillForTable(tableId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.tableId === tableId &&
+        (o.status === 'bill_requested' || o.status === 'served')
+          ? {
+              ...o,
+              status: 'bill_printed',
+              billPrintedAt: now,
+              updatedAt: now,
+            }
+          : o
+      ),
+    }));
+  }
+
+  markBillDeliveredToCustomer(tableId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.tableId === tableId && o.status === 'bill_printed'
+          ? {
+              ...o,
+              status: 'bill_presented',
+              billPresentedAt: now,
+              updatedAt: now,
             }
           : o
       ),

@@ -54,14 +54,17 @@ const STEPS = [
 function getStepIndex(status: Order['status']): number {
   switch (status) {
     case 'awaiting_otp':
-    case 'pending':
       return 0;
-    case 'confirmed':
+    case 'otp_verified':
+    case 'sent_to_kitchen':
       return 1;
     case 'preparing':
-    case 'ready':
+    case 'ready_to_serve':
       return 2;
     case 'served':
+    case 'bill_requested':
+    case 'bill_printed':
+    case 'bill_presented':
     case 'paid':
       return 3;
     default:
@@ -193,9 +196,24 @@ export const SmartWaitScreen: React.FC<SmartWaitScreenProps> = ({
             onClick={onOpenBill}
             className="flex-1 rounded-2xl bg-emerald-600 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700"
           >
-            View & Split Bill
+            {orders.some((o) => o.status === 'bill_presented')
+              ? 'Pay Bill Now'
+              : 'View Bill Status'}
           </button>
         </div>
+
+        {orders.some((o) => o.status === 'bill_printed') && (
+          <p className="mt-2.5 text-center text-xs font-semibold text-sky-700">
+            Your server is bringing your bill to the table...
+          </p>
+        )}
+        {orders.some(
+          (o) => o.status === 'served' || o.status === 'bill_requested'
+        ) && (
+          <p className="mt-2.5 text-center text-xs font-semibold text-amber-700">
+            Your bill is being prepared by the counter...
+          </p>
+        )}
       </div>
 
       {/* 1-Tap Café Wi-Fi Card */}

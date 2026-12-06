@@ -1,10 +1,13 @@
 export type OrderStatus =
   | 'awaiting_otp'
-  | 'pending'
-  | 'confirmed'
+  | 'otp_verified'
+  | 'sent_to_kitchen'
   | 'preparing'
-  | 'ready'
+  | 'ready_to_serve'
   | 'served'
+  | 'bill_requested'
+  | 'bill_printed'
+  | 'bill_presented'
   | 'paid'
   | 'cancelled';
 
@@ -122,8 +125,12 @@ export interface Order {
   createdAt: number;
   updatedAt: number;
   verifiedAt?: number;
+  sentToKitchenAt?: number;
   orderedAtKitchenAt?: number;
   servedAt?: number;
+  billRequestedAt?: number;
+  billPrintedAt?: number;
+  billPresentedAt?: number;
   paidAt?: number;
   settledByCashier?: boolean;
   settledAt?: number;

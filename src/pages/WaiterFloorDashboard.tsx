@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRightLeft,
+  BellRing,
   CheckCircle2,
   ChefHat,
   ClipboardList,
@@ -9,10 +10,14 @@ import {
   LayoutGrid,
   LogOut,
   Plus,
+  Printer,
+  Receipt,
+  Send,
   Trash2,
   UtensilsCrossed,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useRestaurantStore } from '../lib/RestaurantStore';
 import type {
@@ -61,6 +66,9 @@ export const WaiterFloorDashboard: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'floor' | 'my_tables'>('floor');
   const [muted, setMuted] = useState(false);
   const [captainModalOpen, setCaptainModalOpen] = useState(false);
+  const [inspectedTable, setInspectedTable] = useState<TableConfig | null>(
+    null
+  );
   const [serveWarning, setServeWarning] = useState<string | null>(null);
   const [voidTarget, setVoidTarget] = useState<{
     orderId: string;
@@ -75,19 +83,23 @@ export const WaiterFloorDashboard: React.FC = () => {
     (w) => w.id === activeWaiterId
   );
 
-  // Real-time audio chime on new awaiting_otp orders
+  // Real-time audio chime on new awaiting_otp orders, ready_to_serve items, or bill_printed
   const prevAlertCountRef = useRef<number>(0);
-  const pendingOrdersCount = state.orders.filter(
-    (o) => o.status === 'awaiting_otp' || o.status === 'pending'
+  const awaitingCount = state.orders.filter(
+    (o) => o.status === 'awaiting_otp'
   ).length;
-  const totalAlerts = pendingOrdersCount;
+  const readyItemCount = state.orders.reduce(
+    (sum, o) =>
+      sum + o.items.filter((i) => i.itemStatus === 'ready').length,
+    0
+  );
+  const billPrintedCount = state.orders.filter(
+    (o) => o.status === 'bill_printed'
+  ).length;
+  const totalAlerts = awaitingCount + readyItemCount + billPrintedCount;
 
   useEffect(() => {
-    if (
-      activeWaiter &&
-      !muted &&
-      totalAlerts > prevAlertCountRef.current
-    ) {
+    if (activeWaiter && !muted && totalAlerts > prevAlertCountRef.current) {
       playNotificationChime();
     }
     prevAlertCountRef.current = totalAlerts;
@@ -114,16 +126,9 @@ export const WaiterFloorDashboard: React.FC = () => {
     });
   }, [state.tables, state.sessions, activeWaiter]);
 
-  const handleOpenTable = (table: TableConfig) => {
-    if (!activeWaiter) return;
-    if (table.assignedWaiterId === activeWaiter.id) {
-      setActiveTab('my_tables');
-      return;
-    }
-    if (!table.assignedWaiterId) {
-      store.claimTable(table.id, activeWaiter);
-      setActiveTab('my_tables');
-    }
+  // Read-only Table Details Drawer on click (never claims table accidentally)
+  const handleInspectTable = (table: TableConfig) => {
+    setInspectedTable(table);
   };
 
   // --- 1-Tap Staff Profile Selector ---
@@ -149,7 +154,8 @@ export const WaiterFloorDashboard: React.FC = () => {
             </label>
             {state.waiters.length === 0 ? (
               <div className="rounded-2xl border border-stone-800 bg-stone-950/60 p-4 text-xs text-stone-400">
-                No staff profiles added yet. Ask your manager to add waiters in Admin → Café Settings & Staff.
+                No staff profiles added yet. Ask your manager to add waiters in
+                Admin → Outlet Settings & Staff.
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -161,7 +167,9 @@ export const WaiterFloorDashboard: React.FC = () => {
                     className="rounded-2xl border border-stone-800 bg-stone-950/70 p-3.5 text-left transition hover:border-amber-400 hover:bg-amber-400/10 active:scale-[0.98]"
                   >
                     <p className="text-sm font-bold text-white">{w.name}</p>
-                    <p className="text-[11px] text-amber-300/90 mt-0.5">{w.role}</p>
+                    <p className="text-[11px] text-amber-300/90 mt-0.5">
+                      {w.role}
+                    </p>
                   </button>
                 ))}
               </div>
@@ -181,6 +189,15 @@ export const WaiterFloorDashboard: React.FC = () => {
     );
   }
 
+  const inspectedTableOrders = inspectedTable
+    ? state.orders.filter(
+        (o) =>
+          o.tableId === inspectedTable.id &&
+          o.status !== 'paid' &&
+          o.status !== 'cancelled'
+      )
+    : [];
+
   return (
     <div className="min-h-screen bg-stone-100 pb-16">
       {/* Header */}
@@ -195,7 +212,8 @@ export const WaiterFloorDashboard: React.FC = () => {
                 {activeWaiter.name} • {activeWaiter.role}
               </h1>
               <p className="text-[11px] text-stone-400">
-                Zero-Hardware Kitchen Pass • {myTables.length} Active Table(s)
+                {state.settings.restaurantName} • {myTables.length} Active
+                Table(s)
               </p>
             </div>
           </div>
@@ -259,18 +277,21 @@ export const WaiterFloorDashboard: React.FC = () => {
             >
               <ClipboardList className="w-4 h-4" />
               My Tables / Order Pad ({myTables.length})
+              {readyItemCount > 0 && (
+                <span className="ml-1 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] text-stone-950 font-black">
+                  {readyItemCount} Ready
+                </span>
+              )}
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            {state.settings.kitchenDispatchMode === 'auto_counter' && (
-              <Link
-                to="/kitchen"
-                className="rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-bold text-stone-200 hover:bg-stone-800"
-              >
-                Kitchen Board
-              </Link>
-            )}
+            <Link
+              to="/kitchen"
+              className="rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-bold text-stone-200 hover:bg-stone-800"
+            >
+              Kitchen Board
+            </Link>
             <button
               type="button"
               onClick={() => setCaptainModalOpen(true)}
@@ -296,28 +317,31 @@ export const WaiterFloorDashboard: React.FC = () => {
             </button>
           </div>
         )}
+
         {activeTab === 'floor' ? (
           <StaffFloorMap
             tables={state.tables}
             sessions={state.sessions}
             orders={state.orders}
-            onSelectTable={handleOpenTable}
+            onSelectTable={handleInspectTable}
             onConfirmOrderByWaiter={(orderId) => {
               store.confirmOrderByWaiter(orderId, activeWaiter);
               setActiveTab('my_tables');
             }}
-            onApproveRepeatOrder={(orderId) =>
-              store.approveRepeatOrder(orderId, activeWaiter)
-            }
+            onApproveRepeatOrder={(orderId) => {
+              store.approveRepeatOrder(orderId, activeWaiter);
+              setActiveTab('my_tables');
+            }}
           />
         ) : myTables.length === 0 ? (
           <div className="rounded-3xl bg-white p-12 text-center border border-stone-200">
             <ClipboardList className="w-10 h-10 text-stone-300 mx-auto mb-3" />
             <h3 className="text-base font-bold text-stone-900">
-              No tables claimed yet
+              No tables assigned yet
             </h3>
             <p className="mt-1 text-xs text-stone-500">
-              Tap any table on the Floor Map and verify its 4-digit OTP to lock it into your Order Pad.
+              Confirm an incoming QR order’s OTP or submit a Captain Assisted
+              Order to lock a table here.
             </p>
             <button
               type="button"
@@ -331,12 +355,25 @@ export const WaiterFloorDashboard: React.FC = () => {
           <div className="space-y-5">
             {myTables.map((table) => {
               const tableOrders: Order[] = state.orders.filter(
-                (o) =>
-                  o.tableId === table.id && o.status !== 'cancelled'
+                (o) => o.tableId === table.id && o.status !== 'cancelled'
               );
-              const activeOrders = tableOrders.filter((o) => o.status !== 'paid');
+              const activeOrders = tableOrders.filter(
+                (o) => o.status !== 'paid'
+              );
               const allPaid =
                 tableOrders.length > 0 && activeOrders.length === 0;
+              const allServed =
+                activeOrders.length > 0 &&
+                activeOrders.every((o) => o.status === 'served');
+              const hasBillRequested = activeOrders.some(
+                (o) => o.status === 'bill_requested'
+              );
+              const hasBillPrinted = activeOrders.some(
+                (o) => o.status === 'bill_printed'
+              );
+              const hasBillPresented = activeOrders.some(
+                (o) => o.status === 'bill_presented'
+              );
 
               return (
                 <div
@@ -353,18 +390,22 @@ export const WaiterFloorDashboard: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-xs text-stone-400">
-                        {table.zone} • {table.name} is handled by {activeWaiter.name}
+                        {table.zone} • {table.name} is handled by{' '}
+                        {activeWaiter.name}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {/* Transfer Table */}
                       <select
                         value={transferTarget[table.id] ?? ''}
                         onChange={(e) => {
                           const targetId = e.target.value;
                           if (!targetId) return;
-                          setTransferTarget((p) => ({ ...p, [table.id]: targetId }));
+                          setTransferTarget((p) => ({
+                            ...p,
+                            [table.id]: targetId,
+                          }));
                           store.transferTable(table.id, targetId);
                         }}
                         className="rounded-xl border border-stone-700 bg-stone-800 px-2.5 py-1.5 text-xs font-semibold text-stone-200"
@@ -378,6 +419,30 @@ export const WaiterFloorDashboard: React.FC = () => {
                             </option>
                           ))}
                       </select>
+
+                      {allServed && (
+                        <button
+                          type="button"
+                          onClick={() => store.requestBillFromManager(table.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-stone-950 hover:bg-amber-300"
+                        >
+                          <Receipt className="w-3.5 h-3.5" />
+                          Send Bill to Manager
+                        </button>
+                      )}
+
+                      {hasBillPrinted && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            store.markBillDeliveredToCustomer(table.id)
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-sky-400 px-3.5 py-2 text-xs font-extrabold text-stone-950 hover:bg-sky-300"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Mark Bill Delivered to Customer
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -394,17 +459,37 @@ export const WaiterFloorDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Kitchen Pass View (High-Contrast Digital Order Pad) */}
+                  {/* Billing Stage Banners */}
+                  {hasBillRequested && (
+                    <div className="bg-amber-50 border-b border-amber-200 px-5 py-2.5 text-xs font-bold text-amber-900 flex items-center gap-2">
+                      <Receipt className="w-4 h-4 text-amber-700" />
+                      Bill Requested • Waiting for Manager to print GST bill
+                    </div>
+                  )}
+                  {hasBillPrinted && (
+                    <div className="bg-sky-50 border-b border-sky-200 px-5 py-2.5 text-xs font-bold text-sky-900 flex items-center gap-2">
+                      <BellRing className="w-4 h-4 text-sky-600 animate-bounce" />
+                      Bill Printed by Manager • Bring to {table.name} and tap
+                      “Mark Bill Delivered to Customer”
+                    </div>
+                  )}
+                  {hasBillPresented && (
+                    <div className="bg-emerald-50 border-b border-emerald-200 px-5 py-2.5 text-xs font-bold text-emerald-900 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      Bill Delivered to {table.name} • Guest payment unlocked
+                    </div>
+                  )}
+
+                  {/* Kitchen Pass View */}
                   <div className="p-5 space-y-4">
                     {activeOrders.length === 0 ? (
                       <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center text-xs font-bold text-emerald-800">
                         {allPaid
-                          ? 'Guest has paid the bill! Tap "Settle / Close Table" above to rotate OTP for next guests.'
-                          : 'Table claimed. Waiting for guest order.'}
+                          ? 'Guest has paid the bill! Tap "Settle / Close Table" above to reset table.'
+                          : 'Table assigned. Waiting for order.'}
                       </div>
                     ) : (
                       activeOrders.map((order) => {
-                        // Group items by course/categoryName
                         const grouped = order.items.reduce<
                           Record<string, OrderItem[]>
                         >((acc, item) => {
@@ -413,58 +498,83 @@ export const WaiterFloorDashboard: React.FC = () => {
                           return acc;
                         }, {});
 
+                        const hasReadyItems = order.items.some(
+                          (i) => i.itemStatus === 'ready'
+                        );
+
                         return (
                           <div
                             key={order.id}
-                            className="rounded-2xl border-2 border-stone-900 bg-stone-50 p-4 space-y-4"
+                            className={`rounded-2xl border-2 p-4 space-y-4 ${
+                              hasReadyItems
+                                ? 'border-emerald-500 bg-emerald-50/30'
+                                : 'border-stone-900 bg-stone-50'
+                            }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
                               <div>
-                                <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">
-                                  KITCHEN PASS VIEW • #{order.id}
-                                </span>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">
+                                    ORDER PAD • #{order.id}
+                                  </span>
+                                  {hasReadyItems && (
+                                    <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black uppercase text-white animate-pulse">
+                                      Ready to Serve
+                                    </span>
+                                  )}
+                                </div>
                                 <p className="text-xs text-stone-600 mt-0.5">
                                   Status:{' '}
                                   <span className="font-extrabold uppercase text-stone-900">
-                                    {order.status}
+                                    {order.status.replace(/_/g, ' ')}
                                   </span>
-                                  {order.orderedAtKitchenAt &&
-                                    ` • Told Kitchen at ${new Date(
-                                      order.orderedAtKitchenAt
-                                    ).toLocaleTimeString([], {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}`}
                                 </p>
                               </div>
 
-                              {/* 1-Tap Progression Buttons */}
+                              {/* Strict Pipeline Progression Buttons */}
                               <div className="flex flex-wrap gap-2">
                                 {order.status === 'awaiting_otp' && (
                                   <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-amber-900">
                                     <KeyRound className="w-3.5 h-3.5" />
-                                    Awaiting Guest OTP Entry
+                                    Awaiting Guest OTP
                                   </span>
                                 )}
 
-                                {order.status === 'confirmed' && (
+                                {order.status === 'otp_verified' && (
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      store.markOrderedAtKitchen(
-                                        order.id,
-                                        activeWaiter
-                                      )
+                                      store.sendOrderToKitchen(order.id)
                                     }
                                     className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2.5 text-xs font-extrabold text-amber-300 shadow-md hover:bg-stone-800"
                                   >
+                                    <Send className="w-4 h-4" />
+                                    Send to Kitchen
+                                  </button>
+                                )}
+
+                                {order.status === 'sent_to_kitchen' && (
+                                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-amber-900">
                                     <ChefHat className="w-4 h-4" />
-                                    Mark Ordered at Kitchen
+                                    Sent to Kitchen • Waiting for Counter
+                                  </span>
+                                )}
+
+                                {hasReadyItems && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      store.deliverReadyItems(order.id)
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700"
+                                  >
+                                    <UtensilsCrossed className="w-3.5 h-3.5" />
+                                    Deliver Ready Items
                                   </button>
                                 )}
 
                                 {(order.status === 'preparing' ||
-                                  order.status === 'ready') && (
+                                  order.status === 'ready_to_serve') && (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -474,7 +584,7 @@ export const WaiterFloorDashboard: React.FC = () => {
                                       if (!res.ok) {
                                         setServeWarning(
                                           res.error ??
-                                            'All items must be served before closing.'
+                                            'All items must be served first.'
                                         );
                                         window.setTimeout(
                                           () => setServeWarning(null),
@@ -482,9 +592,9 @@ export const WaiterFloorDashboard: React.FC = () => {
                                         );
                                       }
                                     }}
-                                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-md hover:bg-emerald-700"
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-extrabold text-stone-900 hover:bg-stone-100"
                                   >
-                                    <UtensilsCrossed className="w-4 h-4" />
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                                     Mark Order Served
                                   </button>
                                 )}
@@ -492,13 +602,13 @@ export const WaiterFloorDashboard: React.FC = () => {
                                 {order.status === 'served' && (
                                   <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-800">
                                     <CheckCircle2 className="w-4 h-4" />
-                                    Served • Awaiting Guest Payment
+                                    All Items Served
                                   </span>
                                 )}
                               </div>
                             </div>
 
-                            {/* High-Contrast Dish Readout for Chef */}
+                            {/* Dish Readout */}
                             <div className="space-y-3">
                               {Object.entries(grouped).map(
                                 ([course, courseItems]) => (
@@ -511,11 +621,11 @@ export const WaiterFloorDashboard: React.FC = () => {
                                         key={item.id}
                                         className="rounded-xl bg-white p-3.5 border border-stone-200 shadow-2xs"
                                       >
-                                        <div className="flex items-baseline justify-between gap-2">
+                                        <div className="flex flex-wrap items-baseline justify-between gap-2">
                                           <p className="text-base sm:text-lg font-black text-stone-950">
                                             {item.quantity}x {item.name}
                                           </p>
-                                          <div className="flex items-center gap-1.5 shrink-0">
+                                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                                             {item.itemStatus === 'served' ? (
                                               <span className="rounded-md bg-stone-200 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
                                                 SERVED
@@ -524,7 +634,7 @@ export const WaiterFloorDashboard: React.FC = () => {
                                               <>
                                                 {item.itemStatus === 'ready' ? (
                                                   <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-extrabold text-white">
-                                                    READY FOR RUNNER
+                                                    READY TO SERVE
                                                   </span>
                                                 ) : (
                                                   <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
@@ -532,8 +642,10 @@ export const WaiterFloorDashboard: React.FC = () => {
                                                   </span>
                                                 )}
                                                 {(order.status === 'preparing' ||
-                                                  order.status === 'ready' ||
-                                                  order.status === 'confirmed') && (
+                                                  order.status ===
+                                                    'ready_to_serve' ||
+                                                  order.status ===
+                                                    'sent_to_kitchen') && (
                                                   <button
                                                     type="button"
                                                     onClick={() =>
@@ -606,6 +718,83 @@ export const WaiterFloorDashboard: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* Read-Only Table Details Drawer (Never auto-claims table) */}
+      {inspectedTable && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between border-b border-stone-100 pb-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-stone-900">
+                  {inspectedTable.name} Details
+                </h3>
+                <p className="text-xs text-stone-500">
+                  {inspectedTable.zone} • {inspectedTable.seats} seats •{' '}
+                  {inspectedTable.assignedWaiterName
+                    ? `Handled by ${inspectedTable.assignedWaiterName}`
+                    : 'Unclaimed'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedTable(null)}
+                className="rounded-full p-1.5 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {inspectedTableOrders.length === 0 ? (
+              <p className="text-xs text-stone-500 py-4 text-center">
+                Table is currently available with no active orders.
+              </p>
+            ) : (
+              <div className="space-y-3 max-h-72 overflow-y-auto">
+                {inspectedTableOrders.map((o) => (
+                  <div
+                    key={o.id}
+                    className="rounded-2xl border border-stone-200 bg-stone-50 p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono font-bold text-stone-900">
+                        #{o.id}
+                      </span>
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                        {o.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    {o.status === 'awaiting_otp' && o.orderOtp && (
+                      <div className="flex items-center justify-between rounded-xl bg-stone-900 px-3 py-2 text-white">
+                        <span className="text-[11px] font-bold text-amber-300">
+                          Table OTP
+                        </span>
+                        <span className="text-lg font-mono font-black tracking-widest">
+                          {o.orderOtp}
+                        </span>
+                      </div>
+                    )}
+                    <ul className="text-xs text-stone-700 space-y-1">
+                      {o.items.map((i) => (
+                        <li key={i.id}>
+                          {i.quantity}x {i.name} ({i.portion})
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setInspectedTable(null)}
+              className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-bold text-white"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
       {captainModalOpen && (
         <CaptainOrderModal

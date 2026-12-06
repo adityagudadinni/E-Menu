@@ -8,7 +8,11 @@ import {
   type OrderStatus,
 } from '../lib/types';
 
-const KITCHEN_STATUSES: OrderStatus[] = ['confirmed', 'preparing', 'ready'];
+const KITCHEN_STATUSES: OrderStatus[] = [
+  'sent_to_kitchen',
+  'preparing',
+  'ready_to_serve',
+];
 
 const COUNTER_TABS: Array<{ id: 'all' | KitchenCounter; label: string }> = [
   { id: 'all', label: 'All Counters' },
@@ -139,10 +143,21 @@ export const KitchenCounterBoard: React.FC = () => {
                           Captain: {order.waiterName ?? 'Unassigned'}
                         </p>
                       </div>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-1 text-[11px] font-bold text-amber-300">
-                        <Clock className="w-3 h-3" />
-                        {elapsedMins}m
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {order.status === 'sent_to_kitchen' && (
+                          <button
+                            type="button"
+                            onClick={() => store.startPreparingOrder(order.id)}
+                            className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-stone-950 hover:bg-amber-300"
+                          >
+                            Start Preparing
+                          </button>
+                        )}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-1 text-[11px] font-bold text-amber-300">
+                          <Clock className="w-3 h-3" />
+                          {elapsedMins}m
+                        </span>
+                      </div>
                     </div>
 
                     <div className="mt-3 space-y-2.5">
@@ -193,7 +208,7 @@ export const KitchenCounterBoard: React.FC = () => {
                                   }`}
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" />
-                                  {isReady ? 'Ready for Runner' : 'Mark Ready'}
+                                  {isReady ? 'Ready to Serve' : 'Mark Done'}
                                 </button>
                               )}
                             </div>
