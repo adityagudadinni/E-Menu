@@ -1,0 +1,763 @@
+import { useEffect, useState, useCallback } from 'react';
+import type {
+  CafeSettings,
+  MenuCategory,
+  MenuItem,
+  Order,
+  OrderItem,
+  PaymentMethod,
+  RestaurantState,
+  TableConfig,
+  TableSession,
+  WaiterProfile,
+} from './types';
+import { INITIAL_RESTAURANT_STATE, generateOtp } from './seedData';
+
+const STORAGE_KEY = 'nowave_emenu_state_v1';
+const REALTIME_CHANNEL = 'nowave_realtime_bus';
+
+export const isSupabaseConfigured = Boolean(
+  import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY
+);
+
+export const isFirebaseConfigured = Boolean(
+  import.meta.env.VITE_FIREBASE_API_KEY &&
+    import.meta.env.VITE_FIREBASE_PROJECT_ID
+);
+
+type Listener = (state: RestaurantState) => void;
+
+class RestaurantStoreEngine {
+  private state: RestaurantState;
+  private listeners = new Set<Listener>();
+  private channel: BroadcastChannel | null = null;
+  private supabaseSyncTimer: number | null = null;
+
+  constructor() {
+    this.state = this.loadInitialState();
+
+    if (typeof window !== 'undefined') {
+      if ('BroadcastChannel' in window) {
+        this.channel = new BroadcastChannel(REALTIME_CHANNEL);
+        this.channel.onmessage = (event) => {
+          if (event.data?.type === 'STATE_SYNC' && event.data.payload) {
+            const incoming = event.data.payload as RestaurantState;
+            if (incoming.lastUpdated > this.state.lastUpdated) {
+              this.state = incoming;
+              this.persistLocalOnly(incoming);
+              this.emit();
+            }
+          }
+        };
+      }
+
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEY && e.newValue) {
+          try {
+            const parsed = JSON.parse(e.newValue) as RestaurantState;
+            if (parsed.lastUpdated > this.state.lastUpdated) {
+              this.state = parsed;
+              this.emit();
+            }
+          } catch {
+            // ignore malformed storage
+          }
+        }
+      });
+
+      if (isSupabaseConfigured) {
+        this.initSupabaseSync();
+      } else if (isFirebaseConfigured) {
+        this.initFirebaseSync();
+      }
+    }
+  }
+
+  private loadInitialState(): RestaurantState {
+    if (typeof window === 'undefined') return INITIAL_RESTAURANT_STATE;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        window.localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(INITIAL_RESTAURANT_STATE)
+        );
+        return INITIAL_RESTAURANT_STATE;
+      }
+      const parsed = JSON.parse(raw) as RestaurantState;
+      return parsed;
+    } catch {
+      return INITIAL_RESTAURANT_STATE;
+    }
+  }
+
+  private persistLocalOnly(next: RestaurantState) {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // storage quota fallback
+      }
+    }
+  }
+
+  private commit(updater: (prev: RestaurantState) => RestaurantState) {
+    const next = updater(this.state);
+    const stamped: RestaurantState = {
+      ...next,
+      lastUpdated: Date.now(),
+    };
+    this.state = stamped;
+    this.persistLocalOnly(stamped);
+    this.channel?.postMessage({ type: 'STATE_SYNC', payload: stamped });
+    this.emit();
+
+    if (isSupabaseConfigured) {
+      this.pushSupabaseState(stamped);
+    } else if (isFirebaseConfigured) {
+      this.pushFirebaseState(stamped);
+    }
+  }
+
+  private emit() {
+    this.listeners.forEach((fn) => fn(this.state));
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  getState(): RestaurantState {
+    return this.state;
+  }
+
+  // --- Optional Cloud Sync (Supabase REST & Firebase Firestore REST) ---
+  private async initSupabaseSync() {
+    const url = import.meta.env.VITE_SUPABASE_URL as string;
+    const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+    const pull = async () => {
+      try {
+        const res = await fetch(
+          `${url}/rest/v1/nowave_state?id=eq.default&select=payload,updated_at`,
+          {
+            headers: {
+              apikey: key,
+              Authorization: `Bearer ${key}`,
+            },
+          }
+        );
+        if (!res.ok) return;
+        const rows = (await res.json()) as Array<{ payload?: RestaurantState }>;
+        const remote = rows?.[0]?.payload;
+        if (remote && remote.lastUpdated > this.state.lastUpdated) {
+          this.state = remote;
+          this.persistLocalOnly(remote);
+          this.emit();
+        }
+      } catch {
+        // fallback silently to local/BroadcastChannel
+      }
+    };
+    await pull();
+    this.supabaseSyncTimer = window.setInterval(pull, 4000);
+  }
+
+  private async pushSupabaseState(state: RestaurantState) {
+    const url = import.meta.env.VITE_SUPABASE_URL as string;
+    const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+    try {
+      await fetch(`${url}/rest/v1/nowave_state`, {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify({
+          id: 'default',
+          payload: state,
+          updated_at: new Date(state.lastUpdated).toISOString(),
+        }),
+      });
+    } catch {
+      // silent fallback
+    }
+  }
+
+  private async initFirebaseSync() {
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID as string;
+    const apiKey = import.meta.env.VITE_FIREBASE_API_KEY as string;
+    const pull = async () => {
+      try {
+        const res = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/nowave/default?key=${apiKey}`
+        );
+        if (!res.ok) return;
+        const doc = (await res.json()) as {
+          fields?: { payload?: { stringValue?: string } };
+        };
+        const raw = doc?.fields?.payload?.stringValue;
+        if (!raw) return;
+        const remote = JSON.parse(raw) as RestaurantState;
+        if (remote.lastUpdated > this.state.lastUpdated) {
+          this.state = remote;
+          this.persistLocalOnly(remote);
+          this.emit();
+        }
+      } catch {
+        // silent fallback
+      }
+    };
+    await pull();
+    if (!this.supabaseSyncTimer) {
+      this.supabaseSyncTimer = window.setInterval(pull, 4000);
+    }
+  }
+
+  private async pushFirebaseState(state: RestaurantState) {
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID as string;
+    const apiKey = import.meta.env.VITE_FIREBASE_API_KEY as string;
+    try {
+      await fetch(
+        `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/nowave/default?key=${apiKey}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fields: {
+              payload: { stringValue: JSON.stringify(state) },
+            },
+          }),
+        }
+      );
+    } catch {
+      // silent fallback
+    }
+  }
+
+  // --- Customer Actions ---
+  placeOrder(
+    tableId: string,
+    items: OrderItem[]
+  ): { ok: boolean; error?: string; order?: Order } {
+    const table = this.state.tables.find((t) => t.id === tableId);
+    if (!table) {
+      return { ok: false, error: 'Table not found. Please scan a valid QR.' };
+    }
+
+    const subtotal = items.reduce(
+      (sum, item) =>
+        sum +
+        (item.unitPrice +
+          item.addons.reduce((aSum, a) => aSum + a.price, 0)) *
+          item.quantity,
+      0
+    );
+    const taxAmount = Math.round(
+      (subtotal * this.state.settings.gstPercent) / 100
+    );
+    const totalAmount = subtotal + taxAmount;
+
+    const maxPrep = items.reduce((max, item) => {
+      const menu = this.state.menuItems.find((m) => m.id === item.menuItemId);
+      return Math.max(max, menu?.prepTimeMins ?? 12);
+    }, 10);
+
+    const now = Date.now();
+    const dynamicOtp = generateOtp();
+
+    const newOrder: Order = {
+      id: `ORD-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+      tableId: table.id,
+      tableName: table.name,
+      items,
+      status: 'awaiting_otp',
+      orderOtp: dynamicOtp,
+      subtotal,
+      taxAmount,
+      tipAmount: 0,
+      totalAmount,
+      createdAt: now,
+      updatedAt: now,
+      estimatedPrepMins: maxPrep,
+    };
+
+    this.commit((prev) => {
+      const prevSession: TableSession = prev.sessions[tableId] ?? {
+        tableId: table.id,
+        tableName: table.name,
+        otpVerified: false,
+        assignedWaiterId: table.assignedWaiterId,
+        assignedWaiterName: table.assignedWaiterName,
+        activeOrderIds: [],
+        startedAt: now,
+        lastActivityAt: now,
+      };
+      return {
+        ...prev,
+        orders: [newOrder, ...prev.orders],
+        sessions: {
+          ...prev.sessions,
+          [tableId]: {
+            ...prevSession,
+            activeOrderIds: [...prevSession.activeOrderIds, newOrder.id],
+            lastActivityAt: now,
+          },
+        },
+      };
+    });
+
+    return { ok: true, order: newOrder };
+  }
+
+  confirmOrderWithOtp(
+    orderId: string,
+    enteredOtp: string
+  ): { ok: boolean; error?: string } {
+    const order = this.state.orders.find((o) => o.id === orderId);
+    if (!order) {
+      return { ok: false, error: 'Order not found.' };
+    }
+    if (order.status !== 'awaiting_otp') {
+      return { ok: false, error: 'This order is already confirmed.' };
+    }
+    if (!order.orderOtp || enteredOtp.trim() !== order.orderOtp) {
+      return {
+        ok: false,
+        error:
+          'Incorrect 4-digit OTP. Ask your approaching server for the code on their screen.',
+      };
+    }
+
+    const now = Date.now();
+    const waiterId = order.verifyingWaiterId;
+    const waiterName = order.verifyingWaiterName;
+
+    this.commit((prev) => ({
+      ...prev,
+      tables: prev.tables.map((t) =>
+        t.id === order.tableId && waiterId
+          ? {
+              ...t,
+              assignedWaiterId: waiterId,
+              assignedWaiterName: waiterName,
+            }
+          : t
+      ),
+      sessions: {
+        ...prev.sessions,
+        [order.tableId]: {
+          ...(prev.sessions[order.tableId] ?? {
+            tableId: order.tableId,
+            tableName: order.tableName,
+            activeOrderIds: [order.id],
+            startedAt: now,
+          }),
+          otpVerified: true,
+          assignedWaiterId: waiterId ?? prev.sessions[order.tableId]?.assignedWaiterId,
+          assignedWaiterName:
+            waiterName ?? prev.sessions[order.tableId]?.assignedWaiterName,
+          lastActivityAt: now,
+        },
+      },
+      orders: prev.orders.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              status: 'confirmed',
+              orderOtp: undefined,
+              verifiedAt: now,
+              updatedAt: now,
+              waiterId: waiterId ?? o.waiterId,
+              waiterName: waiterName ?? o.waiterName,
+            }
+          : o
+      ),
+    }));
+
+    return { ok: true };
+  }
+
+  payTableBill(
+    tableId: string,
+    paymentMethod: PaymentMethod,
+    tipAmount: number,
+    splitCount: number,
+    rating?: number,
+    reviewNote?: string
+  ) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((order) => {
+        if (
+          order.tableId === tableId &&
+          order.status !== 'paid' &&
+          order.status !== 'cancelled'
+        ) {
+          return {
+            ...order,
+            status: 'paid',
+            paymentMethod,
+            tipAmount: Math.round(tipAmount),
+            totalAmount: order.subtotal + order.taxAmount + Math.round(tipAmount),
+            splitCount,
+            rating,
+            reviewNote,
+            paidAt: now,
+            updatedAt: now,
+          };
+        }
+        return order;
+      }),
+    }));
+  }
+
+  // --- Waiter Actions ---
+  approachOrder(
+    orderId: string,
+    waiter: WaiterProfile
+  ): { ok: boolean; error?: string } {
+    const order = this.state.orders.find((o) => o.id === orderId);
+    if (!order) return { ok: false, error: 'Order not found' };
+    if (order.verifyingWaiterId && order.verifyingWaiterId !== waiter.id) {
+      return {
+        ok: false,
+        error: `Already being attended by ${order.verifyingWaiterName}`,
+      };
+    }
+
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              verifyingWaiterId: waiter.id,
+              verifyingWaiterName: waiter.name,
+              updatedAt: Date.now(),
+            }
+          : o
+      ),
+    }));
+
+    return { ok: true };
+  }
+
+  releaseApproachingOrder(orderId: string) {
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId && o.status === 'awaiting_otp'
+          ? {
+              ...o,
+              verifyingWaiterId: undefined,
+              verifyingWaiterName: undefined,
+              updatedAt: Date.now(),
+            }
+          : o
+      ),
+    }));
+  }
+
+  claimTable(tableId: string, waiter: WaiterProfile) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      tables: prev.tables.map((t) =>
+        t.id === tableId
+          ? { ...t, assignedWaiterId: waiter.id, assignedWaiterName: waiter.name }
+          : t
+      ),
+      sessions: {
+        ...prev.sessions,
+        [tableId]: {
+          ...(prev.sessions[tableId] ?? {
+            tableId,
+            tableName:
+              prev.tables.find((t) => t.id === tableId)?.name ?? tableId,
+            activeOrderIds: [],
+            startedAt: now,
+          }),
+          otpVerified: true,
+          assignedWaiterId: waiter.id,
+          assignedWaiterName: waiter.name,
+          lastActivityAt: now,
+        },
+      },
+    }));
+  }
+
+  markOrderedAtKitchen(orderId: string, waiter: WaiterProfile) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              status: 'preparing',
+              orderedAtKitchenAt: now,
+              updatedAt: now,
+              waiterId: o.waiterId ?? waiter.id,
+              waiterName: o.waiterName ?? waiter.name,
+            }
+          : o
+      ),
+    }));
+  }
+
+  markOrderServed(orderId: string) {
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              status: 'served',
+              servedAt: now,
+              updatedAt: now,
+            }
+          : o
+      ),
+    }));
+  }
+
+  transferTable(tableId: string, targetWaiterId: string) {
+    const target = this.state.waiters.find((w) => w.id === targetWaiterId);
+    if (!target) return;
+    const now = Date.now();
+    this.commit((prev) => ({
+      ...prev,
+      tables: prev.tables.map((t) =>
+        t.id === tableId
+          ? { ...t, assignedWaiterId: target.id, assignedWaiterName: target.name }
+          : t
+      ),
+      sessions: prev.sessions[tableId]
+        ? {
+            ...prev.sessions,
+            [tableId]: {
+              ...prev.sessions[tableId],
+              assignedWaiterId: target.id,
+              assignedWaiterName: target.name,
+              lastActivityAt: now,
+            },
+          }
+        : prev.sessions,
+      orders: prev.orders.map((o) =>
+        o.tableId === tableId && o.status !== 'paid' && o.status !== 'cancelled'
+          ? {
+              ...o,
+              waiterId: target.id,
+              waiterName: target.name,
+              updatedAt: now,
+            }
+          : o
+      ),
+    }));
+  }
+
+  settleAndCloseTable(tableId: string) {
+    const table = this.state.tables.find((t) => t.id === tableId);
+    const assignedWaiterId = table?.assignedWaiterId;
+
+    this.commit((prev) => {
+      const nextSessions = { ...prev.sessions };
+      delete nextSessions[tableId];
+
+      return {
+        ...prev,
+        tables: prev.tables.map((t) =>
+          t.id === tableId
+            ? {
+                ...t,
+                assignedWaiterId: undefined,
+                assignedWaiterName: undefined,
+              }
+            : t
+        ),
+        sessions: nextSessions,
+        waiters: prev.waiters.map((w) =>
+          w.id === assignedWaiterId
+            ? { ...w, tablesHandledToday: w.tablesHandledToday + 1 }
+            : w
+        ),
+      };
+    });
+  }
+
+  // --- Admin Actions ---
+  toggleItemStock(itemId: string) {
+    this.commit((prev) => ({
+      ...prev,
+      menuItems: prev.menuItems.map((m) =>
+        m.id === itemId ? { ...m, inStock: !m.inStock } : m
+      ),
+    }));
+  }
+
+  upsertMenuItem(item: MenuItem) {
+    this.commit((prev) => {
+      const exists = prev.menuItems.some((m) => m.id === item.id);
+      return {
+        ...prev,
+        menuItems: exists
+          ? prev.menuItems.map((m) => (m.id === item.id ? item : m))
+          : [...prev.menuItems, item],
+      };
+    });
+  }
+
+  deleteMenuItem(itemId: string) {
+    this.commit((prev) => ({
+      ...prev,
+      menuItems: prev.menuItems.filter((m) => m.id !== itemId),
+    }));
+  }
+
+  upsertCategory(category: MenuCategory) {
+    this.commit((prev) => {
+      const exists = prev.categories.some((c) => c.id === category.id);
+      return {
+        ...prev,
+        categories: exists
+          ? prev.categories.map((c) => (c.id === category.id ? category : c))
+          : [...prev.categories, category],
+      };
+    });
+  }
+
+  deleteCategory(categoryId: string) {
+    this.commit((prev) => ({
+      ...prev,
+      categories: prev.categories.filter((c) => c.id !== categoryId),
+    }));
+  }
+
+  addTable(name: string, seats: number, zone: string, hasLamp: boolean) {
+    const id = `T${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const newTable: TableConfig = {
+      id,
+      name,
+      seats,
+      zone,
+      hasLamp,
+    };
+    this.commit((prev) => ({
+      ...prev,
+      tables: [...prev.tables, newTable],
+    }));
+    return newTable;
+  }
+
+  updateTable(table: TableConfig) {
+    this.commit((prev) => ({
+      ...prev,
+      tables: prev.tables.map((t) => (t.id === table.id ? table : t)),
+    }));
+  }
+
+  removeTable(tableId: string) {
+    this.commit((prev) => {
+      const nextSessions = { ...prev.sessions };
+      delete nextSessions[tableId];
+      return {
+        ...prev,
+        tables: prev.tables.filter((t) => t.id !== tableId),
+        sessions: nextSessions,
+      };
+    });
+  }
+
+  updateSettings(partial: Partial<CafeSettings>) {
+    this.commit((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...partial },
+    }));
+  }
+
+  upsertWaiter(waiter: WaiterProfile) {
+    this.commit((prev) => {
+      const exists = prev.waiters.some((w) => w.id === waiter.id);
+      return {
+        ...prev,
+        waiters: exists
+          ? prev.waiters.map((w) => (w.id === waiter.id ? waiter : w))
+          : [...prev.waiters, waiter],
+      };
+    });
+  }
+
+  deleteWaiter(waiterId: string) {
+    this.commit((prev) => ({
+      ...prev,
+      waiters: prev.waiters.filter((w) => w.id !== waiterId),
+    }));
+  }
+
+  resetDemoData() {
+    this.commit(() => ({
+      ...INITIAL_RESTAURANT_STATE,
+      lastUpdated: Date.now(),
+    }));
+  }
+}
+
+export const restaurantStore = new RestaurantStoreEngine();
+
+export function useRestaurantStore() {
+  const [state, setState] = useState<RestaurantState>(() =>
+    restaurantStore.getState()
+  );
+
+  useEffect(() => {
+    setState(restaurantStore.getState());
+    return restaurantStore.subscribe(setState);
+  }, []);
+
+  const placeOrder = useCallback(
+    (tableId: string, items: OrderItem[]) =>
+      restaurantStore.placeOrder(tableId, items),
+    []
+  );
+
+  const confirmOrderWithOtp = useCallback(
+    (orderId: string, otp: string) =>
+      restaurantStore.confirmOrderWithOtp(orderId, otp),
+    []
+  );
+
+  const payTableBill = useCallback(
+    (
+      tableId: string,
+      paymentMethod: PaymentMethod,
+      tipAmount: number,
+      splitCount: number,
+      rating?: number,
+      reviewNote?: string
+    ) =>
+      restaurantStore.payTableBill(
+        tableId,
+        paymentMethod,
+        tipAmount,
+        splitCount,
+        rating,
+        reviewNote
+      ),
+    []
+  );
+
+  return {
+    state,
+    store: restaurantStore,
+    placeOrder,
+    confirmOrderWithOtp,
+    payTableBill,
+  };
+}
